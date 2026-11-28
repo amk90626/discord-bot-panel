@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
   <script>try{var th=localStorage.getItem("bp_theme");if(th)document.documentElement.setAttribute("data-theme",th)}catch(e){}</script>
-  <link rel="stylesheet" href="/style.css?v=20261128c" />
+  <link rel="stylesheet" href="/style.css?v=20261128e" />
 </head>
 <body>
   <div class="login-screen" id="loginScreen">
@@ -50,6 +50,7 @@
         <button class="nav-item" data-page="add"><span class="ico">＋</span> <span data-i18n="nav.add">إضافة بوت</span></button>
         <button class="nav-item" data-page="commands"><span class="ico">⚙</span> <span data-i18n="nav.commands">إضافة أوامر للبوت</span></button>
         <button class="nav-item" data-page="autoreplies"><span class="ico">✎</span> <span data-i18n="nav.autoreplies">الردود التلقائية</span></button>
+        <button class="nav-item" data-page="filter"><span class="ico">⛨</span> <span data-i18n="nav.filter">الحماية والفلتر</span></button>
         <button class="nav-item" data-page="status"><span class="ico">◉</span> <span data-i18n="nav.status">حالة البوت</span></button>
         <button class="nav-item" data-page="devs"><span class="ico">⌘</span> <span data-i18n="nav.devs">المطورين</span></button>
         <button class="nav-item" data-page="about"><span class="ico">ⓘ</span> <span data-i18n="nav.about">حول الموقع</span></button>
@@ -118,6 +119,7 @@
           <p class="form-error" id="addError"></p>
           <div class="hint" data-i18n-html="add.hint"></div>
           <div class="added-card" id="addedCard" hidden></div>
+          <div class="main-pick" id="mainPick" hidden></div>
         </div>
       </section>
 
@@ -161,6 +163,39 @@
         </div>
       </section>
 
+      <!-- الحماية والفلتر -->
+      <section class="page" id="page-filter" hidden>
+        <div class="card" id="flEmptyBots">
+          <p class="muted" data-i18n="commands.noBotStatus">ضيف بوت الأول.</p>
+        </div>
+        <div id="flBody" hidden>
+          <div class="card">
+            <p class="muted" data-i18n="filter.intro"></p>
+            <div class="bot-error ar-warn" id="flWarn" hidden></div>
+            <p class="muted small" data-i18n="filter.perms"></p>
+            <div class="ar-actions"><button class="btn primary" id="flAdd" type="button" data-i18n="filter.add">إضافة</button></div>
+            <div class="ar-rule" id="flForm" hidden>
+              <div class="ar-row"><label class="lbl" data-i18n="filter.word">الكلمة أو الجملة</label>
+                <input type="text" id="flWord" maxlength="100" data-i18n-ph="filter.wordPh" /></div>
+              <div class="ar-row"><label class="lbl" data-i18n="filter.penalty">العقوبة</label>
+                <div class="fl-radios">
+                  <label><input type="radio" name="flPen" value="none" checked /> <span data-i18n="filter.p.none"></span></label>
+                  <label><input type="radio" name="flPen" value="timeout" /> <span data-i18n="filter.p.timeout"></span></label>
+                  <label><input type="radio" name="flPen" value="ban" /> <span data-i18n="filter.p.ban"></span></label>
+                </div></div>
+              <div class="ar-actions">
+                <button class="btn primary" id="flSave" type="button" data-i18n="filter.save">حفظ</button>
+                <button class="btn ghost" id="flCancel" type="button" data-i18n="filter.cancel">إلغاء</button>
+              </div>
+            </div>
+          </div>
+          <div class="card" style="margin-top:16px">
+            <h3 data-i18n="filter.listTitle">الفلاتر المحفوظة</h3>
+            <div id="flList"></div>
+          </div>
+        </div>
+      </section>
+
       <!-- حالة البوت -->
       <section class="page" id="page-status" hidden>
         <div class="card" id="statusEmptyBots">
@@ -186,6 +221,16 @@
               <button class="btn ghost" id="stRestart" type="button" data-i18n="act.restart">إعادة تشغيل</button>
               <button class="btn danger" id="stStop" type="button" data-i18n="act.stop">إيقاف</button>
             </div>
+          </div>
+          <div class="card" style="margin-top:16px">
+            <h3 data-i18n="stats.title">إحصائيات السيرفر</h3>
+            <p class="muted small" data-i18n="stats.hint"></p>
+            <div class="main-row">
+              <label class="lbl" data-i18n="stats.main">السيرفر الرئيسي</label>
+              <select id="mainSelect"></select>
+              <button class="btn primary small" id="mainSave" type="button" data-i18n="stats.save">حفظ</button>
+            </div>
+            <div id="statsBody"></div>
           </div>
           <div class="card" style="margin-top:16px">
             <div class="config-head">
@@ -259,8 +304,8 @@
   </div>
 
   <div class="toast" id="toast" hidden></div>
-  <script src="/i18n.js?v=20261128c"></script>
-  <script src="/app.js?v=20261128c"></script>
-  <script src="/recitation.js?v=20261128c"></script>
+  <script src="/i18n.js?v=20261128e"></script>
+  <script src="/app.js?v=20261128e"></script>
+  <script src="/recitation.js?v=20261128e"></script>
 </body>
 </html>

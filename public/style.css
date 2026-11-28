@@ -646,3 +646,23 @@ textarea { resize: vertical; line-height: 1.6; }
 
 .app > .site-banner { grid-column: 1 / -1; margin: 14px 14px 0; }
 @media (min-width: 861px) { .app > .site-banner { margin: 16px 26px 0; } }
+
+.main-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.main-row select { flex: 1; min-width: 180px; background: var(--input-bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; }
+.main-pick { margin-top: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card-in); }
+.sub-h { margin: 16px 0 8px; font-size: 15px; }
+.top-list { list-style: none; padding: 0; margin: 0 0 10px; display: flex; flex-direction: column; gap: 6px; }
+.top-list li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card-in); }
+.top-list .rk { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: linear-gradient(135deg, var(--brand), var(--brand-2)); color: #fff; flex: none; }
+.top-list .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-list .ct { color: var(--muted); font-size: 13px; }
+.fl-radios { display: flex; flex-direction: column; gap: 10px; flex: 1; }
+.fl-radios label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.fl-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card-in); flex-wrap: wrap; }
+.fl-word { flex: 1; min-width: 120px; word-break: break-word; font-weight: 600; }
+.fl-ban { color: #ff8b8b; } .fl-timeout { color: #ffc46b; }
+#flForm input[type=text] { background: var(--input-bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; font: inherit; flex: 1; min-width: 200px; }
+#flForm { margin-top: 14px; }
+#flForm .fl-radios label { display: flex; flex-direction: row; align-items: center; gap: 10px; width: auto; min-width: 0; flex: none; }
+#flForm .fl-radios input[type=radio] { flex: none; width: 18px; height: 18px; min-width: 0; margin: 0; padding: 0; accent-color: #7c6cff; }
+#flForm .fl-radios span { flex: none; }

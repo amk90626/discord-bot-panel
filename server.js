@@ -90,6 +90,8 @@ function publicBot(bot) {
     autoStart: bot.autoStart !== false,
     tokenHint: bot.tokenHint || '',
     enabledCommands: Array.isArray(bot.enabledCommands) ? bot.enabledCommands : [],
+    mainGuildId: bot.mainGuildId || null,
+    filterCount: Array.isArray(bot.filters) ? bot.filters.length : 0,
     autoReplyCount: Array.isArray(bot.autoReplies) ? bot.autoReplies.length : 0,
     commandCount: Array.isArray(bot.enabledCommands) ? bot.enabledCommands.length : 0,
     runtime: manager.status(bot.id)
@@ -285,6 +287,82 @@ app.put('/api/bots/:id/autoreplies', async (req, res) => {
   const st = manager.status(bot.id);
   if (rules.length && st.status === 'online' && !st.msgIntent && bot.autoStart !== false) await manager.restart(bot);
   res.json({ rules, msgIntent: manager.status(bot.id).msgIntent });
+});
+
+// ---------- إحصائيات السيرفر الرئيسي ----------
+function statsPayload(bot) {
+  const guilds = manager.guildList(bot.id);
+  let main = guilds.find((g) => g.id === bot.mainGuildId) || null;
+  const st = main ? manager.getStats(bot.id, main.id) : { since: null, top: [] };
+  return {
+    online: manager.status(bot.id).status === 'online',
+    guilds,
+    mainGuildId: bot.mainGuildId || null,
+    main: main ? { id: main.id, name: main.name, memberCount: main.memberCount, iconUrl: main.iconUrl } : null,
+    top: st.top,
+    since: st.since
+  };
+}
+
+app.get('/api/bots/:id/stats', (req, res) => {
+  const bot = store.readDb().bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  res.json(statsPayload(bot));
+});
+
+app.put('/api/bots/:id/main-guild', (req, res) => {
+  const db = store.readDb();
+  const bot = db.bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  const gid = String((req.body || {}).guildId || '');
+  if (!/^\d{5,25}$/.test(gid)) return res.status(400).json({ error: 'اختار سيرفر من القايمة' });
+  const known = manager.guildList(bot.id);
+  if (known.length && !known.some((g) => g.id === gid)) return res.status(400).json({ error: 'البوت مش موجود في السيرفر ده' });
+  bot.mainGuildId = gid;
+  store.writeDb(db);
+  res.json(statsPayload(bot));
+});
+
+// ---------- الحماية والفلتر ----------
+const PENALTIES = ['none', 'timeout', 'ban'];
+
+async function ensureMsgIntent(bot) {
+  const st = manager.status(bot.id);
+  if (st.status === 'online' && !st.msgIntent && bot.autoStart !== false) await manager.restart(bot);
+}
+
+app.get('/api/bots/:id/filters', (req, res) => {
+  const bot = store.readDb().bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  res.json({ filters: Array.isArray(bot.filters) ? bot.filters : [], msgIntent: manager.status(bot.id).msgIntent });
+});
+
+app.post('/api/bots/:id/filters', async (req, res) => {
+  const db = store.readDb();
+  const bot = db.bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  const word = String((req.body || {}).word || '').trim();
+  const penalty = String((req.body || {}).penalty || 'none');
+  if (!word) return res.status(400).json({ error: 'اكتب الكلمة أو الجملة' });
+  if (word.length > 100) return res.status(400).json({ error: 'الكلمة طويلة (أقصى 100 حرف)' });
+  if (!PENALTIES.includes(penalty)) return res.status(400).json({ error: 'اختار عقوبة' });
+  bot.filters = Array.isArray(bot.filters) ? bot.filters : [];
+  if (bot.filters.length >= 100) return res.status(400).json({ error: 'أقصى عدد فلاتر 100' });
+  bot.filters.push({ id: crypto.randomBytes(6).toString('hex'), word, penalty, addedAt: Date.now() });
+  store.writeDb(db);
+  manager.log(bot.id, 'info', 'filter added (' + penalty + ')');
+  await ensureMsgIntent(bot);
+  res.json({ filters: bot.filters, msgIntent: manager.status(bot.id).msgIntent });
+});
+
+app.delete('/api/bots/:id/filters/:fid', (req, res) => {
+  const db = store.readDb();
+  const bot = db.bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  bot.filters = (Array.isArray(bot.filters) ? bot.filters : []).filter((f) => f.id !== req.params.fid);
+  store.writeDb(db);
+  manager.log(bot.id, 'info', 'filter removed');
+  res.json({ filters: bot.filters, msgIntent: manager.status(bot.id).msgIntent });
 });
 
 // ---------- كتالوج الأوامر ----------

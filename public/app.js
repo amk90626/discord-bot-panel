@@ -10,7 +10,7 @@
   const el = (id) => document.getElementById(id);
   const PAGE_TITLES = {
     bots: 'nav.bots', add: 'nav.add', commands: 'nav.commands', status: 'nav.status',
-    devs: 'nav.devs', autoreplies: 'nav.autoreplies', about: 'nav.about', 'staff-admin': 'nav.siteAdmin', 'staff-visits': 'nav.siteVisits'
+    devs: 'nav.devs', filter: 'nav.filter', autoreplies: 'nav.autoreplies', about: 'nav.about', 'staff-admin': 'nav.siteAdmin', 'staff-visits': 'nav.siteVisits'
   };
 
   function esc(value) {
@@ -175,7 +175,7 @@
 
   // ---------- commands page ----------
   function inviteUrl(bot) {
-    return 'https://discord.com/oauth2/authorize?client_id=' + encodeURIComponent(bot.id) + '&scope=bot%20applications.commands&permissions=1099511655446';
+    return 'https://discord.com/oauth2/authorize?client_id=' + encodeURIComponent(bot.id) + '&scope=bot%20applications.commands&permissions=1099511720982';
   }
   async function renderCommands() {
     const bot = selectedBot();
@@ -365,7 +365,8 @@
     el('pageTitle').textContent = t(PAGE_TITLES[state.page] || 'nav.bots');
     if (state.page === 'bots') renderBots();
     if (state.page === 'commands') renderCommands();
-    if (state.page === 'status') { renderStatus(); loadLogs(); }
+    if (state.page === 'status') { renderStatus(); loadLogs(); loadStats(false); }
+    if (state.page === 'filter') renderFilters(true);
     if (state.page === 'autoreplies') renderAutoReplies(true);
     if (state.page === 'about') renderAbout();
     if (state.page === 'staff-admin') renderAdmin();
@@ -396,6 +397,7 @@
     if (state.pollTimer) clearInterval(state.pollTimer);
     state.pollTimer = setInterval(() => { if (!document.hidden) refreshBots(true); }, 4000);
     setInterval(() => { if (state.page === 'status' && !document.hidden) renderStatus(); }, 1000);
+    setInterval(() => { if (state.page === 'status' && !document.hidden) loadStats(true); }, 15000);
   }
 
   async function handleBotAction(action, botId, quiet) {
@@ -433,6 +435,7 @@
     const token = input.value.trim();
     el('addError').textContent = '';
     el('addedCard').hidden = true;
+    el('mainPick').hidden = true;
     if (!token) { el('addError').textContent = t('add.empty'); return; }
     button.disabled = true;
     button.textContent = t('add.busy');
@@ -447,7 +450,8 @@
       const rt = bot.runtime || {};
       if (rt.status === 'error') toast(rt.error || t('add.addedNotRunning'), 'err');
       else toast(t('add.ok'), 'ok');
-      setTimeout(() => goPage('bots'), 1400);
+      const picking = rt.status === 'online' ? await offerMainPick(bot) : false;
+      if (!picking) setTimeout(() => goPage('bots'), 1400);
     } catch (err) {
       if (!err.unauthorized) el('addError').textContent = err.message;
     } finally {
@@ -558,6 +562,115 @@
     } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
   }
 
+  // ---------- server stats ----------
+  function fmtN(n) { try { return Number(n).toLocaleString(locale()); } catch (e) { return String(n); } }
+  const stat = { botId: null, data: null };
+  function guildOptions(guilds, selected) {
+    return '<option value="">' + esc(t('stats.pick')) + '</option>' +
+      guilds.map((g) => '<option value="' + esc(g.id) + '"' + (g.id === selected ? ' selected' : '') + '>' + esc(g.name) + ' (' + esc(fmtN(g.memberCount)) + ')</option>').join('');
+  }
+  function drawStats() {
+    const d = stat.data; const box = el('statsBody'); const sel = el('mainSelect');
+    if (!d) { box.innerHTML = ''; return; }
+    sel.innerHTML = guildOptions(d.guilds, d.mainGuildId || '');
+    sel.disabled = !d.guilds.length; el('mainSave').disabled = !d.guilds.length;
+    if (!d.online) { box.innerHTML = '<p class="muted small">' + esc(t('stats.offline')) + '</p>'; return; }
+    if (!d.guilds.length) { box.innerHTML = '<p class="muted small">' + esc(t('stats.noGuilds')) + '</p>'; return; }
+    if (!d.main) { box.innerHTML = '<p class="muted small">' + esc(t('stats.notPicked')) + '</p>'; return; }
+    const top = d.top.length ? '<ol class="top-list">' + d.top.map((u, i) =>
+      '<li><span class="rk">' + (i + 1) + '</span><span class="nm">' + esc(u.name) + '</span><span class="ct">' + esc(fmtN(u.n)) + ' ' + esc(t('stats.msgs')) + '</span></li>').join('') + '</ol>'
+      : '<p class="muted small">' + esc(t('stats.noData')) + '</p>';
+    box.innerHTML = '<div class="status-grid"><div class="status-box"><span class="status-k">' + esc(t('stats.main')) + '</span><strong>' + esc(d.main.name) + '</strong></div>' +
+      '<div class="status-box"><span class="status-k">' + esc(t('stats.members')) + '</span><strong>' + esc(fmtN(d.main.memberCount)) + '</strong></div></div>' +
+      '<h4 class="sub-h">' + esc(t('stats.top')) + '</h4>' + top +
+      (d.since ? '<p class="muted small">' + esc(t('stats.since')) + ': ' + esc(fmtDateTime(d.since)) + '</p>' : '');
+  }
+  async function loadStats(keep) {
+    const bot = selectedBot();
+    if (!bot) return;
+    try {
+      const d = await api('/bots/' + encodeURIComponent(bot.id) + '/stats');
+      if (selectedBot() && selectedBot().id !== bot.id) return;
+      const sel = el('mainSelect');
+      const pending = keep && sel.value && stat.botId === bot.id && sel.value !== (stat.data && stat.data.mainGuildId || '');
+      stat.botId = bot.id; stat.data = d;
+      if (pending) { const v = sel.value; drawStats(); sel.value = v; } else drawStats();
+    } catch (err) { /* ignore */ }
+  }
+  async function saveMain(selectEl, botId) {
+    const gid = selectEl.value;
+    if (!gid) return false;
+    try {
+      const d = await api('/bots/' + encodeURIComponent(botId) + '/main-guild', { method: 'PUT', body: { guildId: gid } });
+      stat.botId = botId; stat.data = d;
+      toast(t('stats.saved'), 'ok');
+      refreshBots(true);
+      return true;
+    } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); return false; }
+  }
+  async function offerMainPick(bot) {
+    const box = el('mainPick');
+    box.hidden = true;
+    try {
+      const d = await api('/bots/' + encodeURIComponent(bot.id) + '/stats');
+      if (!d.guilds.length) return false;
+      if (d.guilds.length === 1 && d.mainGuildId) return false;
+      box.innerHTML = '<h4 class="sub-h">' + esc(t('add.pickTitle')) + '</h4><div class="main-row"><select id="mainPickSel">' + guildOptions(d.guilds, d.mainGuildId || '') +
+        '</select><button class="btn primary small" id="mainPickSave" type="button">' + esc(t('stats.save')) + '</button></div>';
+      box.hidden = false;
+      el('mainPickSave').addEventListener('click', async () => {
+        if (await saveMain(el('mainPickSel'), bot.id)) { box.hidden = true; setTimeout(() => goPage('bots'), 600); }
+      });
+      return true;
+    } catch (err) { return false; }
+  }
+
+  // ---------- word filter ----------
+  const fl = { botId: null, list: [], msgIntent: false };
+  async function renderFilters(reload) {
+    const bot = selectedBot();
+    el('flEmptyBots').hidden = !!bot;
+    el('flBody').hidden = !bot;
+    if (!bot) return;
+    if (reload || fl.botId !== bot.id) {
+      el('flForm').hidden = true;
+      try {
+        const data = await api('/bots/' + encodeURIComponent(bot.id) + '/filters');
+        fl.botId = bot.id; fl.list = data.filters || []; fl.msgIntent = !!data.msgIntent;
+      } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); return; }
+    }
+    drawFilters();
+  }
+  function drawFilters() {
+    const need = fl.list.length > 0 && !fl.msgIntent && (selectedBot().runtime || {}).status === 'online';
+    el('flWarn').hidden = !need; el('flWarn').textContent = need ? t('filter.needIntent') : '';
+    el('flList').innerHTML = fl.list.length ? fl.list.map((f) =>
+      '<div class="fl-item"><div class="fl-word">' + esc(f.word) + '</div><span class="chip fl-' + esc(f.penalty) + '">' + esc(t('filter.tag.' + f.penalty)) + '</span>' +
+      '<button type="button" class="btn danger small" data-fl-del="' + esc(f.id) + '">' + esc(t('filter.delete')) + '</button></div>').join('')
+      : '<p class="muted" style="margin-top:12px">' + esc(t('filter.empty')) + '</p>';
+  }
+  async function saveFilter() {
+    const bot = selectedBot();
+    if (!bot) return;
+    const word = el('flWord').value.trim();
+    if (!word) { toast(t('filter.wordPh'), 'err'); return; }
+    const pen = (document.querySelector('input[name=flPen]:checked') || {}).value || 'none';
+    try {
+      const data = await api('/bots/' + encodeURIComponent(bot.id) + '/filters', { method: 'POST', body: { word, penalty: pen } });
+      fl.list = data.filters || []; fl.msgIntent = !!data.msgIntent;
+      el('flWord').value = ''; el('flForm').hidden = true;
+      drawFilters(); toast(t('filter.saved'), 'ok'); refreshBots(true);
+    } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
+  }
+  async function deleteFilter(id) {
+    const bot = selectedBot();
+    if (!bot) return;
+    try {
+      const data = await api('/bots/' + encodeURIComponent(bot.id) + '/filters/' + encodeURIComponent(id), { method: 'DELETE' });
+      fl.list = data.filters || []; drawFilters(); toast(t('filter.deleted'), 'ok'); refreshBots(true);
+    } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
+  }
+
   function bindExtra() {
     initBanner();
     renderThemeBtn();
@@ -568,6 +681,12 @@
       if (!bot) return;
       try { await api('/bots/' + encodeURIComponent(bot.id) + '/logs', { method: 'DELETE' }); toast(t('logs.cleared'), 'ok'); loadLogs(); } catch (err) { /* ignore */ }
     });
+    el('mainSave').addEventListener('click', () => { const b = selectedBot(); if (b) saveMain(el('mainSelect'), b.id); });
+    el('flAdd').addEventListener('click', () => { const r0 = document.querySelector('input[name=flPen][value=none]'); if (r0) r0.checked = true; el('flForm').hidden = false; el('flWord').focus(); });
+    el('flCancel').addEventListener('click', () => { el('flForm').hidden = true; el('flWord').value = ''; });
+    el('flSave').addEventListener('click', saveFilter);
+    el('flWord').addEventListener('keydown', (event) => { if (event.key === 'Enter') saveFilter(); });
+    el('flList').addEventListener('click', (event) => { const b = event.target.closest('[data-fl-del]'); if (b) deleteFilter(b.dataset.flDel); });
     el('arAdd').addEventListener('click', () => { ar.rules.push(newRule()); drawRules(); });
     el('arSave').addEventListener('click', saveAutoReplies);
     el('arRules').addEventListener('input', (event) => {
