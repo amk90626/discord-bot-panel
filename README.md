@@ -1,3 +1,13 @@
+---
+title: Discord Bot Panel
+emoji: 🤖
+colorFrom: indigo
+colorTo: purple
+sdk: docker
+app_port: 3000
+pinned: false
+---
+
 # لوحة بوتات ديسكورد
 
 لوحة بسيطة: تحط توكن بوت ديسكورد، البوت يشتغل على السيرفر فورًا، وتضبط أوامره وردوده من المتصفح.
