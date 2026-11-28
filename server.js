@@ -8,6 +8,7 @@ const { BotManager, validateToken } = require('./lib/botManager');
 const catalog = require('./lib/catalog');
 const staff = require('./lib/staff');
 const accounts = require('./lib/accounts');
+const activity = require('./lib/activity');
 const fs = require('fs');
 
 const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 3000);
@@ -81,6 +82,7 @@ function setSession(req, res, uid) {
 function ownerEmail() {
   try { return accounts.normEmail(fs.readFileSync(path.join(store.DATA_DIR, 'legacy-owner.txt'), 'utf8')); } catch (e) { return ''; }
 }
+const actorName = (req) => { const u = accounts.byId(req.uid); return u ? u.username : '?'; };
 function isOwner(u) { return !!(u && u.email && u.email === ownerEmail()); }
 
 const ownerOf = (bot) => bot.ownerId || 'legacy';
@@ -580,6 +582,7 @@ app.post('/api/staff/bots/:id/token', requireSection('site', true), (req, res) =
   const bot = store.readDb().bots.find((b) => b.id === req.params.id);
   if (!bot) return res.status(404).json({ error: 'البوت مش موجود', code: 'bot_not_found' });
   try {
+    activity.log(actorName(req), 'token_shown', bot.globalName || bot.username);
     res.json({ token: store.decrypt(bot.tokenEnc) });
   } catch (err) {
     res.status(500).json({ error: 'التوكن المخزّن مش مقروء', code: 'token_unreadable' });
@@ -644,6 +647,7 @@ app.post('/api/staff/accounts/:id/stop-bots', requireSection('accounts'), (req, 
   const db = store.readDb(); let n = 0;
   for (const b of db.bots) if (b.ownerId === u.id) { b.autoStart = false; manager.stop(b.id); n++; }
   store.writeDb(db);
+  activity.log(actorName(req), 'bots_stopped', u.username, n + '');
   res.json({ ok: true, stopped: n });
 });
 
@@ -653,6 +657,7 @@ app.delete('/api/staff/accounts/:id', requireSection('accounts'), (req, res) => 
   db.bots = db.bots.filter((b) => { if (b.ownerId !== u.id) return true; manager.remove(b.id); n++; return false; });
   store.writeDb(db);
   accounts.deleteUser(u.id);
+  activity.log(actorName(req), 'account_deleted', u.username, n + '');
   console.log('[accounts] اتمسح حساب ' + u.username + ' و' + n + ' بوت');
   res.json({ ok: true, botsDeleted: n });
 });
@@ -660,6 +665,7 @@ app.delete('/api/staff/accounts/:id', requireSection('accounts'), (req, res) => 
 app.post('/api/staff/accounts/:id/email', requireSection('accounts', true), (req, res) => {
   const u = accounts.byId(req.params.id);
   if (!u) return res.status(404).json({ error: 'الحساب مش موجود' });
+  activity.log(actorName(req), 'email_shown', u.username);
   res.json({ email: u.email });
 });
 
@@ -667,7 +673,9 @@ app.post('/api/staff/accounts/:id/temp-password', requireSection('accounts', tru
   const u = accounts.byId(req.params.id);
   if (!u) return res.status(404).json({ error: 'الحساب مش موجود' });
   if (isOwner(u)) return res.status(403).json({ error: 'مينفعش على حساب المالك من هنا' });
-  res.json({ password: accounts.tempPassword(u.id) });
+  const tp = accounts.tempPassword(u.id);
+  activity.log(actorName(req), 'temp_password', u.username);
+  res.json({ password: tp });
 });
 
 // ---------- إدارة صلاحيات (للمالك بس) ----------
@@ -678,7 +686,10 @@ app.get('/api/staff/perms', requireSection('perms', true), (req, res) => {
 app.post('/api/staff/perms', requireSection('perms', true), (req, res) => {
   const u = accounts.byId((req.body || {}).userId);
   if (!u || isOwner(u)) return res.status(404).json({ error: 'الحساب مش موجود' });
-  accounts.setPerms(u.id, (req.body || {}).perms);
+  const had = Array.isArray(u.perms) && u.perms.length > 0;
+  const nu = accounts.setPerms(u.id, (req.body || {}).perms);
+  const now = nu && Array.isArray(nu.perms) ? nu.perms : [];
+  activity.log(actorName(req), !now.length ? 'admin_removed' : had ? 'perms_changed' : 'admin_added', u.username, now.join(','));
   res.json({ ok: true });
 });
 
@@ -686,7 +697,12 @@ app.delete('/api/staff/perms/:id', requireSection('perms', true), (req, res) => 
   const u = accounts.byId(req.params.id);
   if (!u || isOwner(u)) return res.status(404).json({ error: 'الحساب مش موجود' });
   accounts.setPerms(u.id, []);
+  activity.log(actorName(req), 'admin_removed', u.username);
   res.json({ ok: true });
+});
+
+app.get('/api/staff/activity', requireSection('perms', true), (req, res) => {
+  res.json({ items: activity.list() });
 });
 
 app.use((req, res) => {

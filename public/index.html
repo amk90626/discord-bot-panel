@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
   <script>try{var th=localStorage.getItem("bp_theme");if(th)document.documentElement.setAttribute("data-theme",th)}catch(e){}</script>
-  <link rel="stylesheet" href="/style.css?v=20261129d" />
+  <link rel="stylesheet" href="/style.css?v=20261129e" />
 </head>
 <body>
   <div class="login-screen" id="loginScreen">
@@ -352,6 +352,13 @@
         </div>
         <div class="card perm-add" id="permAdd"></div>
         <div class="admin-list" id="permsList"></div>
+        <div class="page-head"><div><h3 data-i18n="staff.actHeading">سجل النشاط</h3></div></div>
+        <div class="card table-card">
+          <table class="visits-table">
+            <thead><tr><th data-i18n="staff.actTime">الوقت</th><th data-i18n="staff.actBy">اللي عمل</th><th data-i18n="staff.actDid">إيه اللي حصل</th></tr></thead>
+            <tbody id="activityBody"></tbody>
+          </table>
+        </div>
       </section>
     </main>
   </div>
@@ -370,8 +377,8 @@
   </div>
 
   <div class="toast" id="toast" hidden></div>
-  <script src="/i18n.js?v=20261129d"></script>
-  <script src="/app.js?v=20261129d"></script>
-  <script src="/recitation.js?v=20261129d"></script>
+  <script src="/i18n.js?v=20261129e"></script>
+  <script src="/app.js?v=20261129e"></script>
+  <script src="/recitation.js?v=20261129e"></script>
 </body>
 </html>

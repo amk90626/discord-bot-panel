@@ -423,10 +423,19 @@
         : '<p class="muted">' + esc(t('staff.noAccts')) + '</p>';
       el('permsList').innerHTML = admins.map((a) => '<div class="card perm-row"><strong>' + esc(a.username) + ' <span class="acct-badge">' + esc(t('staff.admin')) + '</span></strong>' + chk(a.id, a.perms) +
         '<div class="bot-actions"><button class="btn ghost small" data-perm="save" data-id="' + esc(a.id) + '">' + esc(t('staff.savePerms')) + '</button><button class="btn danger small" data-perm="revoke" data-id="' + esc(a.id) + '">' + esc(t('staff.revoke')) + '</button></div></div>').join('');
+      renderActivity();
     } catch (err) {
       if (lockedOut(err)) return;
       if (!err.unauthorized) toast(err.message, 'err');
     }
+  }
+  async function renderActivity() {
+    try {
+      const data = await api('/staff/activity');
+      const secs = (v) => String(v || '').split(',').filter(Boolean).map((k) => t('staff.sec.' + k)).join('، ');
+      el('activityBody').innerHTML = data.items.length ? data.items.map((i) => '<tr><td>' + esc(fmtDateTime(i.t)) + '</td><td>' + esc(i.actor) + '</td><td>' + esc(t('staff.act.' + i.action, { target: i.target, n: i.detail, secs: secs(i.detail) })) + '</td></tr>').join('')
+        : '<tr><td colspan="3" class="muted">' + esc(t('staff.noAct')) + '</td></tr>';
+    } catch (err) { if (!lockedOut(err) && !err.unauthorized) toast(err.message, 'err'); }
   }
   const pickedPerms = (id) => Array.from(document.querySelectorAll('input[data-for="' + id + '"]')).filter((c) => c.checked).map((c) => c.dataset.sec);
   async function permAction(act, id) {
