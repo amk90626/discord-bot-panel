@@ -84,6 +84,7 @@ function publicBot(bot) {
     autoStart: bot.autoStart !== false,
     tokenHint: bot.tokenHint || '',
     enabledCommands: Array.isArray(bot.enabledCommands) ? bot.enabledCommands : [],
+    autoReplyCount: Array.isArray(bot.autoReplies) ? bot.autoReplies.length : 0,
     commandCount: Array.isArray(bot.enabledCommands) ? bot.enabledCommands.length : 0,
     runtime: manager.status(bot.id)
   };
@@ -220,6 +221,64 @@ app.delete('/api/bots/:id', (req, res) => {
   db.bots.splice(index, 1);
   store.writeDb(db);
   res.json({ ok: true });
+});
+
+// ---------- سجل البوت (لصاحب الموقع بس، مش في إدارة الموقع) ----------
+app.get('/api/bots/:id/logs', (req, res) => {
+  const bot = store.readDb().bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  res.json({ logs: manager.getLogs(bot.id) });
+});
+
+app.delete('/api/bots/:id/logs', (req, res) => {
+  const bot = store.readDb().bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  manager.clearLogs(bot.id);
+  res.json({ ok: true });
+});
+
+// ---------- الردود التلقائية ----------
+function cleanRules(input) {
+  if (!Array.isArray(input)) throw new Error('شكل البيانات غلط');
+  if (input.length > 50) throw new Error('أقصى عدد قواعد 50');
+  return input.map((r, idx) => {
+    const trigger = String((r && r.trigger) || '').trim();
+    if (!trigger) throw new Error('القاعدة رقم ' + (idx + 1) + ': اكتب النص اللي البوت هيرد عليه');
+    if (trigger.length > 200) throw new Error('القاعدة رقم ' + (idx + 1) + ': النص طويل');
+    const replies = (Array.isArray(r.replies) ? r.replies : []).map((x) => String(x == null ? '' : x).trim()).filter(Boolean);
+    if (!replies.length) throw new Error('القاعدة رقم ' + (idx + 1) + ': اكتب رد واحد على الأقل');
+    if (replies.length > 20 || replies.some((x) => x.length > 2000)) throw new Error('القاعدة رقم ' + (idx + 1) + ': الردود كتير أو طويلة');
+    return {
+      id: String((r && r.id) || crypto.randomBytes(6).toString('hex')).slice(0, 40),
+      trigger,
+      match: r.match === 'word' ? 'word' : 'whole',
+      replies,
+      asReply: !!r.asReply,
+      mention: !!r.asReply && !!r.mention,
+      multi: r.multi === 'all' ? 'all' : 'random'
+    };
+  });
+}
+
+app.get('/api/bots/:id/autoreplies', (req, res) => {
+  const bot = store.readDb().bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  res.json({ rules: Array.isArray(bot.autoReplies) ? bot.autoReplies : [], msgIntent: manager.status(bot.id).msgIntent });
+});
+
+app.put('/api/bots/:id/autoreplies', async (req, res) => {
+  const db = store.readDb();
+  const bot = db.bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  let rules;
+  try { rules = cleanRules((req.body || {}).rules); } catch (err) { return res.status(400).json({ error: err.message }); }
+  bot.autoReplies = rules;
+  store.writeDb(db);
+  manager.log(bot.id, 'info', 'auto replies saved: ' + rules.length + ' rule(s)');
+  // البوت محتاج صلاحية قراءة الرسايل (intent) عشان الردود تشتغل، فنعيد تشغيله لو لسه ما فعّلهاش
+  const st = manager.status(bot.id);
+  if (rules.length && st.status === 'online' && !st.msgIntent && bot.autoStart !== false) await manager.restart(bot);
+  res.json({ rules, msgIntent: manager.status(bot.id).msgIntent });
 });
 
 // ---------- كتالوج الأوامر ----------

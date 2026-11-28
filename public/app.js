@@ -10,7 +10,7 @@
   const el = (id) => document.getElementById(id);
   const PAGE_TITLES = {
     bots: 'nav.bots', add: 'nav.add', commands: 'nav.commands', status: 'nav.status',
-    devs: 'nav.devs', about: 'nav.about', 'staff-admin': 'nav.siteAdmin', 'staff-visits': 'nav.siteVisits'
+    devs: 'nav.devs', autoreplies: 'nav.autoreplies', about: 'nav.about', 'staff-admin': 'nav.siteAdmin', 'staff-visits': 'nav.siteVisits'
   };
 
   function esc(value) {
@@ -365,7 +365,8 @@
     el('pageTitle').textContent = t(PAGE_TITLES[state.page] || 'nav.bots');
     if (state.page === 'bots') renderBots();
     if (state.page === 'commands') renderCommands();
-    if (state.page === 'status') renderStatus();
+    if (state.page === 'status') { renderStatus(); loadLogs(); }
+    if (state.page === 'autoreplies') renderAutoReplies(true);
     if (state.page === 'about') renderAbout();
     if (state.page === 'staff-admin') renderAdmin();
     if (state.page === 'staff-visits') renderVisits();
@@ -379,7 +380,7 @@
       if (!state.selectedId && state.bots.length) state.selectedId = state.bots[0].id;
       renderPicker();
       if (state.page === 'bots') renderBots();
-      if (state.page === 'status') renderStatus();
+      if (state.page === 'status') { renderStatus(); loadLogs(); }
       if (state.page === 'staff-admin') renderAdmin();
       const online = state.bots.filter((b) => b.runtime && b.runtime.status === 'online').length;
       el('serverDot').className = 'dot ' + (online ? 'on' : 'off');
@@ -455,7 +456,144 @@
     }
   }
 
+
+  // ---------- theme ----------
+  function currentTheme() { return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark'; }
+  function renderThemeBtn() { el('themeBtn').textContent = t(currentTheme() === 'light' ? 'theme.toDark' : 'theme.toLight'); }
+  function toggleTheme() {
+    const next = currentTheme() === 'light' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('bp_theme', next); } catch (e) { /* ignore */ }
+    renderThemeBtn();
+  }
+
+  // ---------- banner (ضع ملف banner.gif / banner.png / banner.jpg / banner.webp في مجلد public عشان يستبدل البانر المتحرك) ----------
+  function initBanner() {
+    const names = ['banner.webp', 'banner.gif', 'banner.png', 'banner.jpg'];
+    const tryNext = (i) => {
+      if (i >= names.length) return;
+      const img = new Image();
+      img.onload = () => {
+        const box = el('siteBanner');
+        box.classList.add('has-img');
+        box.style.backgroundImage = 'url(/' + names[i] + ')';
+      };
+      img.onerror = () => tryNext(i + 1);
+      img.src = '/' + names[i] + '?v=1';
+    };
+    tryNext(0);
+  }
+
+  // ---------- logs ----------
+  async function loadLogs() {
+    const bot = selectedBot();
+    const box = el('logList');
+    if (!bot) { box.innerHTML = ''; return; }
+    try {
+      const data = await api('/bots/' + encodeURIComponent(bot.id) + '/logs');
+      const rows = data.logs || [];
+      box.innerHTML = rows.length ? rows.map((r) =>
+        '<div class="log-row ' + esc(r.level) + '"><span class="lt">' + esc(fmtDateTime(r.ts)) + '</span><span class="lv">' + esc(r.level) + '</span><span class="lm">' + esc(r.msg) + '</span></div>').join('')
+        : '<p class="muted small">' + esc(t('logs.empty')) + '</p>';
+    } catch (err) { /* ignore */ }
+  }
+
+  // ---------- auto replies ----------
+  const ar = { botId: null, rules: [], msgIntent: false };
+  function newRule() { return { id: 'r' + Math.random().toString(36).slice(2, 10), trigger: '', match: 'whole', replies: [''], asReply: true, mention: false, multi: 'random' }; }
+
+  async function renderAutoReplies(reload) {
+    const bot = selectedBot();
+    el('arEmptyBots').hidden = !!bot;
+    el('arBody').hidden = !bot;
+    if (!bot) return;
+    if (reload || ar.botId !== bot.id) {
+      try {
+        const data = await api('/bots/' + encodeURIComponent(bot.id) + '/autoreplies');
+        ar.botId = bot.id; ar.rules = data.rules || []; ar.msgIntent = !!data.msgIntent;
+      } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); return; }
+    }
+    drawRules();
+  }
+
+  function seg(name, idx, value, options) {
+    return '<div class="seg">' + options.map((o) =>
+      '<button type="button" data-ar="' + name + '" data-i="' + idx + '" data-v="' + o[0] + '" class="' + (String(value) === String(o[0]) ? 'active' : '') + '">' + esc(t(o[1])) + '</button>').join('') + '</div>';
+  }
+
+  function drawRules() {
+    const warnBox = el('arWarn');
+    const needIntent = ar.rules.length > 0 && !ar.msgIntent && (selectedBot().runtime || {}).status === 'online';
+    warnBox.hidden = !needIntent;
+    warnBox.textContent = needIntent ? t('ar.needIntent') : '';
+    el('arRules').innerHTML = ar.rules.length ? ar.rules.map((r, i) => {
+      const replies = r.replies.map((txt, j) =>
+        '<div class="ar-reply"><textarea data-ar-reply="' + i + '" data-j="' + j + '" placeholder="' + esc(t('ar.replyPh')) + '">' + esc(txt) + '</textarea>' +
+        (r.replies.length > 1 ? '<button type="button" class="btn ghost small" data-ar="delreply" data-i="' + i + '" data-j="' + j + '">' + esc(t('ar.removeReply')) + '</button>' : '') + '</div>').join('');
+      return '<div class="ar-rule">' +
+        '<h4><span>' + esc(t('ar.rule')) + ' ' + (i + 1) + '</span><button type="button" class="btn danger small" data-ar="delrule" data-i="' + i + '">' + esc(t('ar.delete')) + '</button></h4>' +
+        '<div class="ar-row"><label class="lbl">' + esc(t('ar.trigger')) + '</label><input type="text" data-ar-trigger="' + i + '" value="' + esc(r.trigger) + '" placeholder="' + esc(t('ar.triggerPh')) + '" /></div>' +
+        '<div class="ar-row"><label class="lbl">' + esc(t('ar.match')) + '</label>' + seg('match', i, r.match, [['whole', 'ar.matchWhole'], ['word', 'ar.matchWord']]) + '</div>' +
+        '<div class="ar-row"><label class="lbl">' + esc(t('ar.replies')) + '</label><div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:200px">' + replies +
+        '<div><button type="button" class="btn ghost small" data-ar="addreply" data-i="' + i + '">' + esc(t('ar.addReply')) + '</button></div></div></div>' +
+        (r.replies.length > 1 ? '<div class="ar-row"><label class="lbl">' + esc(t('ar.multi')) + '</label>' + seg('multi', i, r.multi, [['random', 'ar.random'], ['all', 'ar.all']]) + '</div>' : '') +
+        '<div class="ar-row"><label class="lbl">' + esc(t('ar.how')) + '</label>' + seg('asReply', i, r.asReply ? '1' : '0', [['1', 'ar.asReply'], ['0', 'ar.plain']]) + '</div>' +
+        (r.asReply ? '<div class="ar-row"><label class="lbl">' + esc(t('ar.mention')) + '</label>' + seg('mention', i, r.mention ? '1' : '0', [['1', 'ar.mentionOn'], ['0', 'ar.mentionOff']]) + '</div>' : '') +
+        '</div>';
+    }).join('') : '<p class="muted" style="margin-top:12px">' + esc(t('ar.empty')) + '</p>';
+  }
+
+  async function saveAutoReplies() {
+    const bot = selectedBot();
+    if (!bot) return;
+    try {
+      const data = await api('/bots/' + encodeURIComponent(bot.id) + '/autoreplies', { method: 'PUT', body: { rules: ar.rules } });
+      ar.rules = data.rules || []; ar.msgIntent = !!data.msgIntent;
+      drawRules();
+      toast(t('ar.saved'), 'ok');
+      refreshBots(true);
+    } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
+  }
+
+  function bindExtra() {
+    initBanner();
+    renderThemeBtn();
+    el('themeBtn').addEventListener('click', toggleTheme);
+    el('logsRefresh').addEventListener('click', loadLogs);
+    el('logsClear').addEventListener('click', async () => {
+      const bot = selectedBot();
+      if (!bot) return;
+      try { await api('/bots/' + encodeURIComponent(bot.id) + '/logs', { method: 'DELETE' }); toast(t('logs.cleared'), 'ok'); loadLogs(); } catch (err) { /* ignore */ }
+    });
+    el('arAdd').addEventListener('click', () => { ar.rules.push(newRule()); drawRules(); });
+    el('arSave').addEventListener('click', saveAutoReplies);
+    el('arRules').addEventListener('input', (event) => {
+      const tr = event.target.dataset.arTrigger;
+      if (tr !== undefined) ar.rules[+tr].trigger = event.target.value;
+      const rp = event.target.dataset.arReply;
+      if (rp !== undefined) ar.rules[+rp].replies[+event.target.dataset.j] = event.target.value;
+    });
+    el('arRules').addEventListener('click', (event) => {
+      const b = event.target.closest('[data-ar]');
+      if (!b) return;
+      const i = +b.dataset.i; const rule = ar.rules[i]; const v = b.dataset.v;
+      switch (b.dataset.ar) {
+        case 'match': rule.match = v; break;
+        case 'multi': rule.multi = v; break;
+        case 'asReply': rule.asReply = v === '1'; break;
+        case 'mention': rule.mention = v === '1'; break;
+        case 'addreply': rule.replies.push(''); break;
+        case 'delreply': rule.replies.splice(+b.dataset.j, 1); break;
+        case 'delrule': ar.rules.splice(i, 1); break;
+        default: return;
+      }
+      drawRules();
+    });
+    document.addEventListener('langchange', renderThemeBtn);
+  }
+
   function bindEvents() {
+    bindExtra();
     el('loginForm').addEventListener('submit', async (event) => {
       event.preventDefault();
       el('loginError').textContent = '';
