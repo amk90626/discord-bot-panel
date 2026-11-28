@@ -22,7 +22,13 @@ app.use((req, res, next) => {
   if (req.method === 'GET' && (req.path === '/' || req.path === '/index.html')) staff.logVisit(req);
   next();
 });
-app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
+app.use(express.static(path.join(__dirname, 'public'), {
+  maxAge: 0,
+  setHeaders: (res, file) => {
+    if (/\.(html|js|css)$/.test(file)) res.setHeader('Cache-Control', 'no-cache');
+    else res.setHeader('Cache-Control', 'public, max-age=3600');
+  }
+}));
 
 function hmac(value) {
   return crypto.createHmac('sha256', SESSION_SECRET).update(String(value)).digest('hex');
