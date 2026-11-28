@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>لوحة بوتات ديسكورد</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="login-screen" id="loginScreen">
+    <form class="login-card" id="loginForm">
+      <div class="logo-badge">◈</div>
+      <h1>لوحة بوتات ديسكورد</h1>
+      <p class="muted">ادخل كلمة سر اللوحة عشان تكمل.</p>
+      <label class="field">
+        <span>كلمة السر</span>
+        <input type="password" id="passwordInput" autocomplete="current-password" required />
+      </label>
+      <button class="btn primary full" type="submit">دخول</button>
+      <p class="form-error" id="loginError"></p>
+    </form>
+  </div>
+
+  <div class="app" id="app" hidden>
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo-badge small">◈</div>
+        <div class="brand-text">
+          <strong>بوتاتي</strong>
+          <small>لوحة تحكم ديسكورد</small>
+        </div>
+      </div>
+      <nav class="nav">
+        <button class="nav-item" data-page="bots"><span class="ico">▦</span> قائمة بوتاتي</button>
+        <button class="nav-item" data-page="add"><span class="ico">＋</span> إضافة بوت</button>
+        <button class="nav-item" data-page="config"><span class="ico">⚙</span> ضبط البوت</button>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="server-state"><span class="dot" id="serverDot"></span><span id="serverState">بيتحقق…</span></div>
+        <button class="btn ghost small" id="logoutBtn" type="button">خروج</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <h2 id="pageTitle">قائمة بوتاتي</h2>
+        <div class="bot-picker">
+          <label for="botSelect">البوت</label>
+          <select id="botSelect"></select>
+        </div>
+      </header>
+
+      <section class="page" id="page-bots">
+        <div class="page-head">
+          <div>
+            <h3>البوتات المضافة</h3>
+            <p class="muted">أي بوت بتضيفه بيشتغل على السيرفر على طول، ويفضل شغال بعد ما تقفل الصفحة.</p>
+          </div>
+          <button class="btn primary" data-goto="add" type="button">＋ إضافة بوت</button>
+        </div>
+        <div class="bot-grid" id="botGrid"></div>
+        <div class="empty" id="botsEmpty" hidden>
+          <div class="empty-ico">🤖</div>
+          <h4>لسه مفيش بوتات</h4>
+          <p class="muted">ضيف أول بوت بالتوكن بتاعه، وهتلاقيه شغال في ثواني.</p>
+          <button class="btn primary" data-goto="add" type="button">إضافة بوت</button>
+        </div>
+      </section>
+
+      <section class="page" id="page-add" hidden>
+        <div class="card narrow">
+          <h3>إضافة بوت جديد</h3>
+          <p class="muted">هات التوكن من Discord Developer Portal ← تطبيقك ← Bot ← Reset Token.</p>
+          <label class="field">
+            <span>توكن البوت</span>
+            <div class="input-row">
+              <input type="password" id="tokenInput" placeholder="MTIzNDU2Nzg5MDEyMzQ1Njc4..." autocomplete="off" spellcheck="false" dir="ltr" />
+              <button class="btn ghost icon" id="toggleToken" type="button" title="إظهار / إخفاء">👁</button>
+            </div>
+          </label>
+          <button class="btn primary" id="addBotBtn" type="button">إضافة البوت</button>
+          <p class="form-error" id="addError"></p>
+          <div class="hint">
+            <strong>مهم:</strong> عشان البوت يقرا الرسايل ويرد، فعّل
+            <span dir="ltr">Message Content Intent</span> من صفحة Bot في الديفيلوبر بورتال. اللوحة هتنبهك لو مش مفعّل.
+          </div>
+          <div class="added-card" id="addedCard" hidden></div>
+        </div>
+      </section>
+
+      <section class="page" id="page-config" hidden>
+        <div class="card" id="configEmpty">
+          <p class="muted">ضيف بوت الأول من «إضافة بوت» عشان تضبط أوامره.</p>
+        </div>
+        <div id="configBody" hidden>
+          <div class="card">
+            <div class="config-head">
+              <div class="bot-mini" id="configBotMini"></div>
+              <div class="config-actions">
+                <button class="btn ghost small" id="configRestart" type="button">إعادة تشغيل</button>
+                <button class="btn ghost small" id="configStart" type="button">تشغيل</button>
+                <button class="btn ghost small" id="configStop" type="button">إيقاف</button>
+              </div>
+            </div>
+            <div class="status-line" id="configStatus"></div>
+          </div>
+
+          <div class="card">
+            <h3>إضافة أمر</h3>
+            <div class="grid-2">
+              <label class="field">
+                <span>كلمة التشغيل</span>
+                <input id="cmdTrigger" placeholder="مثال: !سلام" />
+              </label>
+              <label class="field">
+                <span>نوع المطابقة</span>
+                <select id="cmdMatch">
+                  <option value="exact">الرسالة كلها = الكلمة</option>
+                  <option value="starts">الرسالة تبدأ بالكلمة</option>
+                  <option value="contains">الرسالة فيها الكلمة</option>
+                </select>
+              </label>
+            </div>
+            <label class="field">
+              <span>رد البوت</span>
+              <textarea id="cmdResponse" rows="3" placeholder="أهلاً {user} 👋"></textarea>
+            </label>
+            <p class="muted small">تقدر تستخدم {user} و {username} و {server} و {channel} جوه الرد.</p>
+            <div class="row-actions">
+              <button class="btn primary" id="saveCmdBtn" type="button">حفظ الأمر</button>
+              <button class="btn ghost" id="cancelEditBtn" type="button" hidden>إلغاء التعديل</button>
+            </div>
+            <p class="form-error" id="cmdError"></p>
+          </div>
+
+          <div class="card">
+            <div class="page-head tight">
+              <h3>أوامر البوت</h3>
+              <span class="chip" id="cmdCount">0 أمر</span>
+            </div>
+            <div id="cmdList" class="cmd-list"></div>
+            <div class="empty small" id="cmdEmpty" hidden>
+              <p class="muted">مفيش أوامر لسه. ضيف أمر من فوق وجربه في السيرفر.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="/app.js"></script>
+</body>
+</html>
