@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
   <script>try{var th=localStorage.getItem("bp_theme");if(th)document.documentElement.setAttribute("data-theme",th)}catch(e){}</script>
-  <link rel="stylesheet" href="/style.css?v=20261129a" />
+  <link rel="stylesheet" href="/style.css?v=20261129b" />
 </head>
 <body>
   <div class="login-screen" id="loginScreen">
@@ -20,9 +20,10 @@
         <button type="button" data-tab="signup" data-i18n="auth.tabSignup">إنشاء حساب</button>
       </div>
       <form class="auth-form" id="formLogin">
-        <label class="field"><span data-i18n="auth.email">الإيميل</span><input type="email" id="liEmail" dir="ltr" autocomplete="email" required /></label>
+        <label class="field"><span data-i18n="auth.username">اسم المستخدم</span><input type="text" id="liName" dir="ltr" maxlength="30" autocomplete="username" required /></label>
         <label class="field"><span data-i18n="login.password">كلمة السر</span><input type="password" id="liPass" autocomplete="current-password" required /></label>
-        <button class="btn primary full" type="submit" data-i18n="login.submit">دخول</button>
+        <button class="btn primary full" type="submit" data-i18n="auth.signin">تسجيل دخول</button>
+        <button class="btn ghost full" type="button" id="forgotLink" data-i18n="auth.forgot">نسيت كلمة السر؟</button>
       </form>
       <form class="auth-form" id="formSignup" hidden>
         <label class="field"><span data-i18n="auth.email">الإيميل</span><input type="email" id="suEmail" dir="ltr" autocomplete="email" required /></label>
@@ -35,6 +36,19 @@
         <label class="field"><span data-i18n="auth.code">كود التأكيد (6 أرقام)</span><input type="text" id="vCode" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" dir="ltr" autocomplete="one-time-code" required /></label>
         <button class="btn primary full" type="submit" data-i18n="auth.verify">تأكيد</button>
         <button class="btn ghost full" type="button" id="vBack" data-i18n="auth.back">رجوع</button>
+      </form>
+      <form class="auth-form" id="formForgot" hidden>
+        <p class="muted" data-i18n="auth.forgotHint">اكتب الإيميل بتاع حسابك وهنبعتلك كود من 6 أرقام.</p>
+        <label class="field"><span data-i18n="auth.email">الإيميل</span><input type="email" id="fgEmail" dir="ltr" autocomplete="email" required /></label>
+        <button class="btn primary full" type="submit" id="fgBtn" data-i18n="auth.sendCode">ابعت الكود</button>
+        <button class="btn ghost full" type="button" id="fgBack" data-i18n="auth.back">رجوع</button>
+      </form>
+      <form class="auth-form" id="formReset" hidden>
+        <p class="muted" id="resetHint"></p>
+        <label class="field"><span data-i18n="auth.code">كود التأكيد (6 أرقام)</span><input type="text" id="rsCode" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" dir="ltr" autocomplete="one-time-code" required /></label>
+        <label class="field"><span data-i18n="auth.newPass">كلمة السر الجديدة</span><input type="password" id="rsPass" minlength="8" autocomplete="new-password" required /></label>
+        <button class="btn primary full" type="submit" data-i18n="auth.reset">تغيير كلمة السر ودخول</button>
+        <button class="btn ghost full" type="button" id="rsBack" data-i18n="auth.back">رجوع</button>
       </form>
       <form class="auth-form" id="formOwner" hidden>
         <p class="muted" data-i18n="login.hint">ادخل كلمة سر اللوحة عشان تكمل.</p>
@@ -326,8 +340,8 @@
   </div>
 
   <div class="toast" id="toast" hidden></div>
-  <script src="/i18n.js?v=20261129a"></script>
-  <script src="/app.js?v=20261129a"></script>
-  <script src="/recitation.js?v=20261129a"></script>
+  <script src="/i18n.js?v=20261129b"></script>
+  <script src="/app.js?v=20261129b"></script>
+  <script src="/recitation.js?v=20261129b"></script>
 </body>
 </html>

@@ -158,10 +158,27 @@ app.post('/api/auth/verify', (req, res) => {
 
 app.post('/api/auth/login', (req, res) => {
   if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
-  const u = accounts.login((req.body || {}).email, (req.body || {}).password);
-  if (!u) { noteFailure(req); return res.status(401).json({ error: 'الإيميل أو كلمة السر غلط' }); }
+  const u = accounts.login((req.body || {}).username, (req.body || {}).password);
+  if (!u) { noteFailure(req); return res.status(401).json({ error: 'اسم المستخدم أو كلمة السر غلط' }); }
   claimLegacy(u);
   setSession(req, res, u.id);
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/forgot', async (req, res) => {
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  noteFailure(req);
+  const r = await accounts.startReset(req.body || {});
+  if (r.status !== 200) return res.status(r.status).json({ error: r.error });
+  res.json({ ok: true, sent: true });
+});
+
+app.post('/api/auth/reset', (req, res) => {
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  const r = accounts.finishReset(req.body || {});
+  if (r.status !== 200) { noteFailure(req); return res.status(r.status).json({ error: r.error }); }
+  claimLegacy(r.user);
+  setSession(req, res, r.user.id);
   res.json({ ok: true });
 });
 
