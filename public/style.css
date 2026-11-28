@@ -640,3 +640,9 @@ textarea { resize: vertical; line-height: 1.6; }
 
 .recite-btn { position: fixed; bottom: 16px; inset-inline-start: 16px; z-index: 50; width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--line); background: var(--card-soft); color: var(--muted); display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
 .recite-btn.on { color: var(--ok); border-color: rgba(53, 201, 139, .5); }
+
+.site-banner.has-img { background: none; min-height: 0; border: 0; display: block; line-height: 0; }
+.site-banner.has-img img { width: 100%; height: auto; display: block; border-radius: var(--radius); }
+
+.app > .site-banner { grid-column: 1 / -1; margin: 14px 14px 0; }
+@media (min-width: 861px) { .app > .site-banner { margin: 16px 26px 0; } }

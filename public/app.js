@@ -476,7 +476,10 @@
       img.onload = () => {
         const box = el('siteBanner');
         box.classList.add('has-img');
-        box.style.backgroundImage = 'url(/' + names[i] + ')';
+        const pic = document.createElement('img');
+        pic.src = '/' + names[i] + '?v=1';
+        pic.alt = '';
+        box.appendChild(pic);
       };
       img.onerror = () => tryNext(i + 1);
       img.src = '/' + names[i] + '?v=1';
