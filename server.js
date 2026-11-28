@@ -78,6 +78,11 @@ function setSession(req, res, uid) {
   res.cookie(SESSION_COOKIE, issueSession(uid), { httpOnly: true, sameSite: 'lax', secure: !!secure, maxAge: SESSION_TTL_MS, path: '/' });
 }
 
+function ownerEmail() {
+  try { return accounts.normEmail(fs.readFileSync(path.join(store.DATA_DIR, 'legacy-owner.txt'), 'utf8')); } catch (e) { return ''; }
+}
+function isOwner(u) { return !!(u && u.email && u.email === ownerEmail()); }
+
 const ownerOf = (bot) => bot.ownerId || 'legacy';
 
 // لو الإيميل ده هو إيميل صاحب الموقع، البوتات القديمة تتنقل لحسابه
@@ -189,13 +194,28 @@ app.post('/api/logout', (req, res) => {
 
 app.use('/api', (req, res, next) => {
   const uid = sessionUid(req);
-  if (uid) { req.uid = uid; return next(); }
+  if (uid) {
+    req.uid = uid;
+    const cu = uid === 'legacy' ? null : accounts.byId(uid);
+    if (cu && cu.mustChange && !['/session', '/account/password', '/logout'].includes(req.path)) return res.status(403).json({ error: 'لازم تغيّر كلمة السر الأول', code: 'must_change' });
+    return next();
+  }
   res.status(401).json({ error: 'محتاج تسجيل دخول' });
 });
 
 app.get('/api/session', (req, res) => {
   const u = req.uid === 'legacy' ? null : accounts.byId(req.uid);
-  res.json({ ok: true, legacy: req.uid === 'legacy', username: u ? u.username : null, email: u ? u.email : null });
+  if (u) staff.tagVisit(req, u.id, u.username);
+  res.json({ ok: true, legacy: req.uid === 'legacy', username: u ? u.username : null, email: u ? u.email : null, owner: isOwner(u), mustChange: !!(u && u.mustChange) });
+});
+
+app.post('/api/account/password', (req, res) => {
+  const u = accounts.byId(req.uid);
+  if (!u) return res.status(403).json({ error: 'مش مسموح' });
+  const pw = String((req.body || {}).password || '');
+  if (pw.length < 8) return res.status(400).json({ error: 'كلمة السر لازم تكون 8 حروف على الأقل' });
+  accounts.setPassword(u.id, pw);
+  res.json({ ok: true });
 });
 
 // كل حساب يشوف بوتاته بس
@@ -470,17 +490,17 @@ const attempts = new Map();
 
 function tierCookie(tier) { return 'bp_' + tier; }
 
-function issueTier(tier) {
+function issueTier(tier, uid) {
   const issued = Date.now().toString(36);
-  return issued + '.' + hmac(tier + ':' + issued);
+  return issued + '.' + hmac(tier + ':' + uid + ':' + issued);
 }
 
-function tierValid(req, tier) {
+function tierValid(req, tier, uid) {
   const token = parseCookies(req.headers.cookie)[tierCookie(tier)];
   if (!token) return false;
   const parts = String(token).split('.');
   if (parts.length !== 2) return false;
-  const expected = hmac(tier + ':' + parts[0]);
+  const expected = hmac(tier + ':' + uid + ':' + parts[0]);
   if (parts[1].length !== expected.length) return false;
   if (!crypto.timingSafeEqual(Buffer.from(parts[1]), Buffer.from(expected))) return false;
   const age = Date.now() - parseInt(parts[0], 36);
@@ -502,35 +522,43 @@ function noteFailure(req) {
   attempts.set(key, list);
 }
 
-function requireTier(tier) {
+// حالة كل قسم للمستخدم الحالي: none = ممنوع، locked = المالك ولازم كلمة سر القسم، open = مفتوح
+function sectionState(req, sec) {
+  const u = accounts.byId(req.uid);
+  if (!u) return 'none';
+  if (isOwner(u)) return staff.configured(sec) && !tierValid(req, sec, u.id) ? 'locked' : 'open';
+  if (sec !== 'perms' && Array.isArray(u.perms) && u.perms.includes(sec)) return 'open';
+  return 'none';
+}
+
+function requireSection(sec, ownerOnly) {
   return (req, res, next) => {
-    if (!tierValid(req, 'gate') || (tier !== 'gate' && !tierValid(req, tier))) {
-      return res.status(403).json({ error: 'مش مسموح', code: 'forbidden' });
-    }
+    const st = sectionState(req, sec);
+    if (st !== 'open') return res.status(403).json({ error: 'مش مسموح', code: st === 'locked' ? 'locked' : 'forbidden' });
+    if (ownerOnly && !isOwner(accounts.byId(req.uid))) return res.status(403).json({ error: 'للمالك بس', code: 'forbidden' });
     next();
   };
 }
 
 app.get('/api/staff/state', (req, res) => {
-  res.json({
-    gate: tierValid(req, 'gate'),
-    admin: tierValid(req, 'gate') && tierValid(req, 'admin'),
-    visits: tierValid(req, 'gate') && tierValid(req, 'visits')
-  });
+  const sections = {};
+  for (const t of staff.TIERS) sections[t] = sectionState(req, t);
+  res.json({ owner: isOwner(accounts.byId(req.uid)), sections });
 });
 
 app.post('/api/staff/unlock', (req, res) => {
   const tier = String((req.body || {}).tier || '');
+  const u = accounts.byId(req.uid);
   if (!staff.TIERS.includes(tier)) return res.status(400).json({ error: 'غلط', code: 'bad_request' });
-  if (tier !== 'gate' && !tierValid(req, 'gate')) return res.status(403).json({ error: 'مش مسموح', code: 'forbidden' });
+  if (!isOwner(u)) return res.status(403).json({ error: 'مش مسموح', code: 'forbidden' });
   if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.', code: 'too_many' });
-  if (!staff.configured(tier)) return res.status(409).json({ error: 'كلمة السر دي لسه ما اتحددتش على السيرفر.', code: 'not_configured' });
+  if (!staff.configured(tier)) return res.json({ ok: true, open: true });
   if (!staff.verify(tier, (req.body || {}).password)) {
     noteFailure(req);
     return res.status(401).json({ error: 'كلمة السر غلط', code: 'wrong_password' });
   }
   const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
-  res.cookie(tierCookie(tier), issueTier(tier), { httpOnly: true, sameSite: 'lax', secure: !!secure, maxAge: TIER_TTL_MS, path: '/' });
+  res.cookie(tierCookie(tier), issueTier(tier, u.id), { httpOnly: true, sameSite: 'lax', secure: !!secure, maxAge: TIER_TTL_MS, path: '/' });
   res.json({ ok: true });
 });
 
@@ -539,11 +567,16 @@ app.post('/api/staff/lock', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/staff/bots', requireTier('admin'), (req, res) => {
-  res.json({ bots: store.readDb().bots.map(publicBot) });
+const botView = (b) => {
+  const o = b.ownerId ? accounts.byId(b.ownerId) : null;
+  return Object.assign(publicBot(b), { ownerName: o ? o.username : (b.ownerId ? '(محذوف)' : 'قديم (كلمة سر اللوحة)') });
+};
+
+app.get('/api/staff/bots', requireSection('site'), (req, res) => {
+  res.json({ bots: store.readDb().bots.map(botView) });
 });
 
-app.post('/api/staff/bots/:id/token', requireTier('admin'), (req, res) => {
+app.post('/api/staff/bots/:id/token', requireSection('site', true), (req, res) => {
   const bot = store.readDb().bots.find((b) => b.id === req.params.id);
   if (!bot) return res.status(404).json({ error: 'البوت مش موجود', code: 'bot_not_found' });
   try {
@@ -553,9 +586,107 @@ app.post('/api/staff/bots/:id/token', requireTier('admin'), (req, res) => {
   }
 });
 
-app.get('/api/staff/visits', requireTier('visits'), (req, res) => {
+app.post('/api/staff/bots/:id/start', requireSection('site'), async (req, res) => {
+  const db = store.readDb();
+  const bot = db.bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  bot.autoStart = true; store.writeDb(db);
+  res.json({ runtime: await manager.start(bot) });
+});
+
+app.post('/api/staff/bots/:id/stop', requireSection('site'), (req, res) => {
+  const db = store.readDb();
+  const bot = db.bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  bot.autoStart = false; store.writeDb(db);
+  res.json({ runtime: manager.stop(bot.id) });
+});
+
+app.delete('/api/staff/bots/:id', requireSection('site'), (req, res) => {
+  const db = store.readDb();
+  const i = db.bots.findIndex((b) => b.id === req.params.id);
+  if (i < 0) return res.status(404).json({ error: 'البوت مش موجود' });
+  manager.remove(db.bots[i].id); db.bots.splice(i, 1); store.writeDb(db);
+  res.json({ ok: true });
+});
+
+app.get('/api/staff/visits', requireSection('visitlog'), (req, res) => {
   const all = staff.listVisits();
-  res.json({ total: all.length, visits: all.slice(0, 500) });
+  res.json({ total: all.length, visits: all.slice(0, 500).map((v) => ({ t: v.t, ip: v.ip, ua: v.ua, user: v.user || null })) });
+});
+
+// ---------- الحسابات ----------
+const isRunning = (b) => { const st = manager.status(b.id).status; return st === 'online' || st === 'starting'; };
+
+app.get('/api/staff/accounts', requireSection('accounts'), (req, res) => {
+  const me = isOwner(accounts.byId(req.uid));
+  const bots = store.readDb().bots;
+  res.json({
+    owner: me,
+    accounts: accounts.listUsers().map((u) => {
+      const mine = bots.filter((b) => b.ownerId === u.id);
+      return { id: u.id, username: u.username, createdAt: u.createdAt, isOwner: isOwner(accounts.byId(u.id)), isAdmin: u.perms.length > 0, botCount: mine.length, running: mine.filter(isRunning).length, mustChange: u.mustChange };
+    })
+  });
+});
+
+function targetUser(req, res) {
+  const u = accounts.byId(req.params.id);
+  if (!u) { res.status(404).json({ error: 'الحساب مش موجود' }); return null; }
+  if (isOwner(u)) { res.status(403).json({ error: 'مينفعش تعمل كده على حساب المالك' }); return null; }
+  const me = isOwner(accounts.byId(req.uid));
+  if (!me && Array.isArray(u.perms) && u.perms.length) { res.status(403).json({ error: 'للمالك بس' }); return null; }
+  return u;
+}
+
+app.post('/api/staff/accounts/:id/stop-bots', requireSection('accounts'), (req, res) => {
+  const u = targetUser(req, res); if (!u) return;
+  const db = store.readDb(); let n = 0;
+  for (const b of db.bots) if (b.ownerId === u.id) { b.autoStart = false; manager.stop(b.id); n++; }
+  store.writeDb(db);
+  res.json({ ok: true, stopped: n });
+});
+
+app.delete('/api/staff/accounts/:id', requireSection('accounts'), (req, res) => {
+  const u = targetUser(req, res); if (!u) return;
+  const db = store.readDb(); let n = 0;
+  db.bots = db.bots.filter((b) => { if (b.ownerId !== u.id) return true; manager.remove(b.id); n++; return false; });
+  store.writeDb(db);
+  accounts.deleteUser(u.id);
+  console.log('[accounts] اتمسح حساب ' + u.username + ' و' + n + ' بوت');
+  res.json({ ok: true, botsDeleted: n });
+});
+
+app.post('/api/staff/accounts/:id/email', requireSection('accounts', true), (req, res) => {
+  const u = accounts.byId(req.params.id);
+  if (!u) return res.status(404).json({ error: 'الحساب مش موجود' });
+  res.json({ email: u.email });
+});
+
+app.post('/api/staff/accounts/:id/temp-password', requireSection('accounts', true), (req, res) => {
+  const u = accounts.byId(req.params.id);
+  if (!u) return res.status(404).json({ error: 'الحساب مش موجود' });
+  if (isOwner(u)) return res.status(403).json({ error: 'مينفعش على حساب المالك من هنا' });
+  res.json({ password: accounts.tempPassword(u.id) });
+});
+
+// ---------- إدارة صلاحيات (للمالك بس) ----------
+app.get('/api/staff/perms', requireSection('perms', true), (req, res) => {
+  res.json({ sections: accounts.SECTIONS, accounts: accounts.listUsers().filter((u) => !isOwner(accounts.byId(u.id))).map((u) => ({ id: u.id, username: u.username, perms: u.perms })) });
+});
+
+app.post('/api/staff/perms', requireSection('perms', true), (req, res) => {
+  const u = accounts.byId((req.body || {}).userId);
+  if (!u || isOwner(u)) return res.status(404).json({ error: 'الحساب مش موجود' });
+  accounts.setPerms(u.id, (req.body || {}).perms);
+  res.json({ ok: true });
+});
+
+app.delete('/api/staff/perms/:id', requireSection('perms', true), (req, res) => {
+  const u = accounts.byId(req.params.id);
+  if (!u || isOwner(u)) return res.status(404).json({ error: 'الحساب مش موجود' });
+  accounts.setPerms(u.id, []);
+  res.json({ ok: true });
 });
 
 app.use((req, res) => {

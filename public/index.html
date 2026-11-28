@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
   <script>try{var th=localStorage.getItem("bp_theme");if(th)document.documentElement.setAttribute("data-theme",th)}catch(e){}</script>
-  <link rel="stylesheet" href="/style.css?v=20261129c" />
+  <link rel="stylesheet" href="/style.css?v=20261129d" />
 </head>
 <body>
   <div class="login-screen" id="loginScreen">
@@ -50,6 +50,11 @@
         <button class="btn primary full" type="submit" data-i18n="auth.reset">تغيير كلمة السر ودخول</button>
         <button class="btn ghost full" type="button" id="rsBack" data-i18n="auth.back">رجوع</button>
       </form>
+      <form class="auth-form" id="formChange" hidden>
+        <p class="muted" data-i18n="auth.mustChange">لازم تحط كلمة سر جديدة قبل ما تكمل.</p>
+        <label class="field"><span data-i18n="auth.newPass">كلمة السر الجديدة</span><input type="password" id="chPass" minlength="8" autocomplete="new-password" required /></label>
+        <button class="btn primary full" type="submit" data-i18n="auth.saveContinue">حفظ ومتابعة</button>
+      </form>
       <form class="auth-form" id="formOwner" hidden>
         <p class="muted" data-i18n="login.hint">ادخل كلمة سر اللوحة عشان تكمل.</p>
         <label class="field"><span data-i18n="login.password">كلمة السر</span><input type="password" id="passwordInput" autocomplete="current-password" required /></label>
@@ -77,8 +82,10 @@
       </div>
 
       <div class="staff-nav" id="staffNav" hidden>
-        <button class="nav-item staff" data-page="staff-admin"><span class="ico">🛡</span> <span data-i18n="nav.siteAdmin">إدارة الموقع</span></button>
-        <button class="nav-item staff" data-page="staff-visits"><span class="ico">👁</span> <span data-i18n="nav.siteVisits">زيارات الموقع</span></button>
+        <button class="nav-item staff" data-page="staff-admin" data-sec="site"><span class="ico">🛡</span> <span data-i18n="nav.siteAdmin">إدارة الموقع</span></button>
+        <button class="nav-item staff" data-page="staff-visits" data-sec="visitlog"><span class="ico">👁</span> <span data-i18n="nav.siteVisits">إدارة الزيارات</span></button>
+        <button class="nav-item staff" data-page="staff-accounts" data-sec="accounts"><span class="ico">👥</span> <span data-i18n="nav.siteAccounts">الحسابات</span></button>
+        <button class="nav-item staff" data-page="staff-perms" data-sec="perms"><span class="ico">🔑</span> <span data-i18n="nav.sitePerms">إدارة صلاحيات</span></button>
       </div>
 
       <nav class="nav">
@@ -94,7 +101,6 @@
 
       <div class="sidebar-foot">
         <div class="server-state"><span class="dot" id="serverDot"></span><span id="serverState">…</span></div>
-        <button class="staff-link" id="staffGateBtn" type="button" data-i18n="nav.staffOnly">للإدارة فقط</button>
         <div class="lang-switch" data-lang-switch></div>
         <button class="btn ghost small theme-btn" id="themeBtn" type="button"></button>
         <button class="btn ghost small" id="logoutBtn" type="button" data-i18n="nav.logout">خروج</button>
@@ -318,10 +324,34 @@
         </div>
         <div class="card table-card">
           <table class="visits-table">
-            <thead><tr><th data-i18n="staff.colNum">#</th><th data-i18n="staff.colTime">وقت الدخول</th><th data-i18n="staff.colIp">العنوان (IP)</th><th data-i18n="staff.colDevice">الجهاز</th></tr></thead>
+            <thead><tr><th data-i18n="staff.colNum">#</th><th data-i18n="staff.colTime">وقت الدخول</th><th data-i18n="staff.colUser">الحساب</th><th data-i18n="staff.colIp">العنوان (IP)</th><th data-i18n="staff.colDevice">الجهاز</th></tr></thead>
             <tbody id="visitsBody"></tbody>
           </table>
         </div>
+      </section>
+
+      <!-- الحسابات -->
+      <section class="page" id="page-staff-accounts" hidden>
+        <div class="page-head">
+          <div>
+            <h3 data-i18n="staff.accountsHeading">الحسابات المسجلة</h3>
+            <p class="muted" id="accountsTotal"></p>
+          </div>
+          <button class="btn ghost small" id="accountsRefresh" type="button" data-i18n="staff.refresh">تحديث</button>
+        </div>
+        <div class="admin-list" id="accountsList"></div>
+      </section>
+
+      <!-- إدارة صلاحيات -->
+      <section class="page" id="page-staff-perms" hidden>
+        <div class="page-head">
+          <div>
+            <h3 data-i18n="staff.permsHeading">إدارة صلاحيات</h3>
+            <p class="muted" data-i18n="staff.permsSub">اختار حساب وحدد الأقسام اللي يقدر يفتحها.</p>
+          </div>
+        </div>
+        <div class="card perm-add" id="permAdd"></div>
+        <div class="admin-list" id="permsList"></div>
       </section>
     </main>
   </div>
@@ -340,8 +370,8 @@
   </div>
 
   <div class="toast" id="toast" hidden></div>
-  <script src="/i18n.js?v=20261129c"></script>
-  <script src="/app.js?v=20261129c"></script>
-  <script src="/recitation.js?v=20261129c"></script>
+  <script src="/i18n.js?v=20261129d"></script>
+  <script src="/app.js?v=20261129d"></script>
+  <script src="/recitation.js?v=20261129d"></script>
 </body>
 </html>

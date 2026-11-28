@@ -674,3 +674,10 @@ textarea { resize: vertical; line-height: 1.6; }
 .auth-form[hidden], .auth-tabs[hidden], #ownerLink[hidden] { display: none; }
 .login-card .field input[type=email], .login-card .field input[type=text] { width: 100%; }
 #ownerLink { align-self: center; }
+
+.perm-add, .perm-row { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.perm-add select { padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2, var(--panel)); color: var(--text); font-family: inherit; }
+.perm-chk { display: flex; flex-wrap: wrap; gap: 14px; }
+.perm-chk label { display: inline-flex; gap: 6px; align-items: center; font-size: 13.5px; cursor: pointer; }
+.acct-badge { font-size: 11px; padding: 2px 8px; border-radius: 99px; border: 1px solid rgba(245,178,63,.45); color: #ffd88a; }
+.token-box .lbl { font-size: 11.5px; opacity: .7; margin-inline-end: 8px; }

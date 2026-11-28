@@ -4,13 +4,13 @@
   const t = (k, p) => window.I18N.t(k, p);
   const state = {
     bots: [], selectedId: null, page: 'bots', pollTimer: null,
-    catalog: null, staff: { gate: false, admin: false, visits: false },
+    catalog: null, staff: { owner: false, sections: {} }, acct: { emails: {}, temps: {} },
     syncNote: '', revealed: {}, shown: { total: 0, online: 0, offline: 0, problem: 0 }
   };
   const el = (id) => document.getElementById(id);
   const PAGE_TITLES = {
     bots: 'nav.bots', add: 'nav.add', commands: 'nav.commands', status: 'nav.status',
-    devs: 'nav.devs', filter: 'nav.filter', autoreplies: 'nav.autoreplies', about: 'nav.about', 'staff-admin': 'nav.siteAdmin', 'staff-visits': 'nav.siteVisits'
+    devs: 'nav.devs', filter: 'nav.filter', autoreplies: 'nav.autoreplies', about: 'nav.about', 'staff-admin': 'nav.siteAdmin', 'staff-visits': 'nav.siteVisits', 'staff-accounts': 'nav.siteAccounts', 'staff-perms': 'nav.sitePerms'
   };
 
   function esc(value) {
@@ -260,8 +260,13 @@
   function renderAbout() { el('aboutBody').innerHTML = t('about.html'); }
 
   // ---------- staff ----------
+  const SEC_OF = { 'staff-admin': 'site', 'staff-visits': 'visitlog', 'staff-accounts': 'accounts', 'staff-perms': 'perms' };
+  const lockedOut = (err) => { if (err.code === 'forbidden' || err.code === 'locked') { refreshStaffState(); goPage('bots'); return true; } return false; };
   function updateStaffNav() {
-    el('staffNav').hidden = !state.staff.gate;
+    const sec = state.staff.sections || {};
+    let any = false;
+    document.querySelectorAll('#staffNav [data-sec]').forEach((b) => { const ok = sec[b.dataset.sec] && sec[b.dataset.sec] !== 'none'; b.hidden = !ok; if (ok) any = true; });
+    el('staffNav').hidden = !any;
   }
   async function refreshStaffState() {
     try { state.staff = await api('/staff/state'); } catch (err) { /* ignore */ }
@@ -298,19 +303,19 @@
         const rt = bot.runtime || {};
         const tok = state.revealed[bot.id];
         return '<div class="card admin-row"><div class="admin-head">' + avatarHtml(bot) +
-          '<div class="bot-meta"><strong>' + esc(bot.displayName || bot.username) + '</strong><small>@' + esc(bot.username) + ' · ' + esc(t('staff.id')) + ' ' + esc(bot.id) + '</small></div>' +
+          '<div class="bot-meta"><strong>' + esc(bot.displayName || bot.username) + '</strong><small>@' + esc(bot.username) + ' · ' + esc(t('staff.id')) + ' ' + esc(bot.id) + ' · ' + esc(t('staff.owner.bot')) + ': ' + esc(bot.ownerName || '') + '</small></div>' +
           statusPill(rt) + '</div>' +
           (rt.error ? '<div class="bot-error">' + esc(rt.error) + '</div>' : '') +
           (tok ? '<div class="token-box" dir="ltr"><code>' + esc(tok) + '</code><button class="btn ghost small" data-adm="copy" data-id="' + esc(bot.id) + '">' + esc(t('act.copy')) + '</button></div>' : '') +
           '<div class="bot-actions">' +
-          '<button class="btn ghost small" data-adm="token" data-id="' + esc(bot.id) + '">' + esc(tok ? t('act.hideToken') : t('act.showToken')) + '</button>' +
+          (state.staff.owner ? '<button class="btn ghost small" data-adm="token" data-id="' + esc(bot.id) + '">' + esc(tok ? t('act.hideToken') : t('act.showToken')) + '</button>' : '') +
           '<button class="btn ghost small" data-adm="start" data-id="' + esc(bot.id) + '">' + esc(t('act.start')) + '</button>' +
           '<button class="btn ghost small" data-adm="stop" data-id="' + esc(bot.id) + '">' + esc(t('act.stop')) + '</button>' +
           '<button class="btn danger small" data-adm="delete" data-id="' + esc(bot.id) + '">' + esc(t('act.delete')) + '</button>' +
           '</div></div>';
       }).join('');
     } catch (err) {
-      if (err.code === 'forbidden') { state.staff.admin = false; goPage('bots'); return; }
+      if (lockedOut(err)) return;
       if (!err.unauthorized) toast(err.message, 'err');
     }
   }
@@ -320,10 +325,10 @@
       const data = await api('/staff/visits');
       el('visitsTotal').textContent = t('staff.visitsTotal', { n: data.total, m: data.visits.length });
       el('visitsBody').innerHTML = data.visits.length
-        ? data.visits.map((v, i) => '<tr><td>' + (data.total - i) + '</td><td>' + esc(fmtDateTime(v.t)) + '</td><td dir="ltr">' + esc(v.ip) + '</td><td dir="ltr" class="ua">' + esc(v.ua) + '</td></tr>').join('')
+        ? data.visits.map((v, i) => '<tr><td>' + (data.total - i) + '</td><td>' + esc(fmtDateTime(v.t)) + '</td><td>' + esc(v.user || t('staff.guest')) + '</td><td dir="ltr">' + esc(v.ip) + '</td><td dir="ltr" class="ua">' + esc(v.ua) + '</td></tr>').join('')
         : '<tr><td colspan="4" class="muted">' + esc(t('staff.noVisits')) + '</td></tr>';
     } catch (err) {
-      if (err.code === 'forbidden') { state.staff.visits = false; goPage('bots'); return; }
+      if (lockedOut(err)) return;
       if (!err.unauthorized) toast(err.message, 'err');
     }
   }
@@ -342,17 +347,113 @@
       try { await navigator.clipboard.writeText(state.revealed[botId] || ''); toast(t('toast.copied'), 'ok'); } catch (err) { /* ignore */ }
       return;
     }
-    await handleBotAction(action, botId, true);
-    renderAdmin();
+    try {
+      if (action === 'delete') {
+        const b = (await api('/staff/bots')).bots.find((x) => x.id === botId);
+        if (!window.confirm(t('confirm.delete', { name: b ? (b.displayName || b.username) : '' }))) return;
+        await api('/staff/bots/' + encodeURIComponent(botId), { method: 'DELETE' });
+        toast(t('toast.deleted'), 'ok');
+      } else {
+        await api('/staff/bots/' + encodeURIComponent(botId) + '/' + action, { method: 'POST' });
+        toast(t(action === 'stop' ? 'toast.stopped' : 'toast.started'), 'ok');
+      }
+    } catch (err) { if (!err.unauthorized && !lockedOut(err)) toast(err.message, 'err'); }
+    renderAdmin(); refreshBots(true);
+  }
+
+  // ----- الحسابات -----
+  async function renderAccounts() {
+    try {
+      const data = await api('/staff/accounts');
+      el('accountsTotal').textContent = t('staff.accountsTotal', { n: data.accounts.length });
+      el('accountsList').innerHTML = data.accounts.map((a) => {
+        const em = state.acct.emails[a.id]; const tp = state.acct.temps[a.id];
+        const badge = a.isOwner ? '<span class="acct-badge">' + esc(t('staff.owner')) + '</span>' : a.isAdmin ? '<span class="acct-badge">' + esc(t('staff.admin')) + '</span>' : '';
+        const b = (act, label, cls) => '<button class="btn ' + (cls || 'ghost') + ' small" data-acc="' + act + '" data-id="' + esc(a.id) + '" data-name="' + esc(a.username) + '">' + esc(label) + '</button>';
+        return '<div class="card admin-row"><div class="admin-head"><div class="bot-meta"><strong>' + esc(a.username) + ' ' + badge + '</strong><small>' + esc(t('staff.bots', { n: a.botCount, m: a.running })) + ' · ' + esc(fmtDateTime(a.createdAt)) + '</small></div></div>' +
+          (em ? '<div class="token-box" dir="ltr"><code>' + esc(em) + '</code></div>' : '') +
+          (tp ? '<div class="token-box" dir="ltr"><span class="lbl">' + esc(t('staff.tempPass')) + '</span><code>' + esc(tp) + '</code><button class="btn ghost small" data-acc="copytmp" data-id="' + esc(a.id) + '">' + esc(t('act.copy')) + '</button></div>' : '') +
+          (a.isOwner ? '' : '<div class="bot-actions">' +
+            (data.owner ? b('email', em ? t('staff.hideEmail') : t('staff.showEmail')) + b('temp', t('staff.newPass')) : '') +
+            b('stopbots', t('staff.stopBots')) + b('delete', t('staff.delAcct'), 'danger') + '</div>') +
+          '</div>';
+      }).join('');
+    } catch (err) {
+      if (lockedOut(err)) return;
+      if (!err.unauthorized) toast(err.message, 'err');
+    }
+  }
+
+  async function accountAction(act, id, name) {
+    try {
+      if (act === 'email') {
+        if (state.acct.emails[id]) delete state.acct.emails[id];
+        else state.acct.emails[id] = (await api('/staff/accounts/' + encodeURIComponent(id) + '/email', { method: 'POST' })).email;
+      } else if (act === 'copytmp') {
+        try { await navigator.clipboard.writeText(state.acct.temps[id] || ''); toast(t('toast.copied'), 'ok'); } catch (e) { /* ignore */ }
+        return;
+      } else if (act === 'temp') {
+        if (!window.confirm(t('staff.confirmTemp', { name }))) return;
+        state.acct.temps[id] = (await api('/staff/accounts/' + encodeURIComponent(id) + '/temp-password', { method: 'POST' })).password;
+      } else if (act === 'stopbots') {
+        if (!window.confirm(t('staff.confirmStopBots', { name }))) return;
+        const r = await api('/staff/accounts/' + encodeURIComponent(id) + '/stop-bots', { method: 'POST' });
+        toast(t('staff.stoppedN', { n: r.stopped }), 'ok');
+      } else if (act === 'delete') {
+        if (!window.confirm(t('staff.confirmDelAcct', { name }))) return;
+        await api('/staff/accounts/' + encodeURIComponent(id), { method: 'DELETE' });
+        delete state.acct.emails[id]; delete state.acct.temps[id];
+        toast(t('staff.acctDeleted'), 'ok');
+      }
+    } catch (err) { if (!err.unauthorized && !lockedOut(err)) toast(err.message, 'err'); }
+    renderAccounts();
+  }
+
+  // ----- إدارة صلاحيات -----
+  const SEC_KEYS = ['site', 'visitlog', 'accounts'];
+  const chk = (id, perms) => '<div class="perm-chk">' + SEC_KEYS.map((k) => '<label><input type="checkbox" data-sec="' + k + '" data-for="' + esc(id) + '"' + (perms.includes(k) ? ' checked' : '') + ' /> ' + esc(t('staff.sec.' + k)) + '</label>').join('') + '</div>';
+  async function renderPerms() {
+    try {
+      const data = await api('/staff/perms');
+      const plain = data.accounts.filter((a) => !a.perms.length);
+      const admins = data.accounts.filter((a) => a.perms.length);
+      el('permAdd').innerHTML = plain.length
+        ? '<select id="permSel"><option value="">' + esc(t('staff.pickAcct')) + '</option>' + plain.map((a) => '<option value="' + esc(a.id) + '">' + esc(a.username) + '</option>').join('') + '</select>' +
+          chk('new', []) + '<button class="btn primary small" data-perm="add" type="button">' + esc(t('staff.addAdmin')) + '</button>'
+        : '<p class="muted">' + esc(t('staff.noAccts')) + '</p>';
+      el('permsList').innerHTML = admins.map((a) => '<div class="card perm-row"><strong>' + esc(a.username) + ' <span class="acct-badge">' + esc(t('staff.admin')) + '</span></strong>' + chk(a.id, a.perms) +
+        '<div class="bot-actions"><button class="btn ghost small" data-perm="save" data-id="' + esc(a.id) + '">' + esc(t('staff.savePerms')) + '</button><button class="btn danger small" data-perm="revoke" data-id="' + esc(a.id) + '">' + esc(t('staff.revoke')) + '</button></div></div>').join('');
+    } catch (err) {
+      if (lockedOut(err)) return;
+      if (!err.unauthorized) toast(err.message, 'err');
+    }
+  }
+  const pickedPerms = (id) => Array.from(document.querySelectorAll('input[data-for="' + id + '"]')).filter((c) => c.checked).map((c) => c.dataset.sec);
+  async function permAction(act, id) {
+    try {
+      if (act === 'add') {
+        const uid = el('permSel') ? el('permSel').value : '';
+        const perms = pickedPerms('new');
+        if (!uid || !perms.length) return;
+        await api('/staff/perms', { method: 'POST', body: { userId: uid, perms } });
+      } else if (act === 'save') {
+        await api('/staff/perms', { method: 'POST', body: { userId: id, perms: pickedPerms(id) } });
+      } else if (act === 'revoke') {
+        await api('/staff/perms/' + encodeURIComponent(id), { method: 'DELETE' });
+      }
+      toast(t('staff.saved'), 'ok');
+    } catch (err) { if (!err.unauthorized && !lockedOut(err)) toast(err.message, 'err'); }
+    renderPerms();
   }
 
   // ---------- navigation ----------
   async function goPage(page) {
-    if (page === 'staff-admin' && !state.staff.admin) {
-      if (!(await unlockTier('admin'))) return;
-    }
-    if (page === 'staff-visits' && !state.staff.visits) {
-      if (!(await unlockTier('visits'))) return;
+    const secKey = SEC_OF[page];
+    if (secKey) {
+      await refreshStaffState();
+      const st = (state.staff.sections || {})[secKey];
+      if (!st || st === 'none') { return; }
+      if (st === 'locked' && !(await unlockTier(secKey))) return;
     }
     state.page = page;
     document.querySelectorAll('.page').forEach((s) => { s.hidden = s.id !== 'page-' + page; });
@@ -371,6 +472,8 @@
     if (state.page === 'about') renderAbout();
     if (state.page === 'staff-admin') renderAdmin();
     if (state.page === 'staff-visits') renderVisits();
+    if (state.page === 'staff-accounts') renderAccounts();
+    if (state.page === 'staff-perms') renderPerms();
   }
 
   async function refreshBots(silent) {
@@ -716,7 +819,7 @@
 
   function bindEvents() {
     bindExtra();
-    const forms = { login: 'formLogin', signup: 'formSignup', verify: 'formVerify', owner: 'formOwner', forgot: 'formForgot', reset: 'formReset' };
+    const forms = { login: 'formLogin', signup: 'formSignup', verify: 'formVerify', owner: 'formOwner', change: 'formChange', forgot: 'formForgot', reset: 'formReset' };
     function showForm(name) {
       Object.keys(forms).forEach((k) => { el(forms[k]).hidden = k !== name; });
       el('authTabs').hidden = name !== 'login' && name !== 'signup';
@@ -728,7 +831,17 @@
     el('ownerLink').addEventListener('click', () => showForm('owner'));
     el('ownBack').addEventListener('click', () => showForm('login'));
     el('vBack').addEventListener('click', () => showForm('signup'));
-    async function authDone() { showApp(); await enterApp(); }
+    window.__showAuthForm = showForm;
+    async function authDone() {
+      const sess = await api('/session');
+      if (sess.mustChange) { showForm('change'); el('chPass').value = ''; return; }
+      showApp(); await enterApp();
+    }
+    el('formChange').addEventListener('submit', async (event) => {
+      event.preventDefault(); el('loginError').textContent = '';
+      try { await api('/account/password', { method: 'POST', body: { password: el('chPass').value } }); await authDone(); }
+      catch (err) { el('loginError').textContent = err.message; }
+    });
     el('formLogin').addEventListener('submit', async (event) => {
       event.preventDefault(); el('loginError').textContent = '';
       try { await api('/auth/login', { method: 'POST', body: { username: el('liName').value, password: el('liPass').value } }); await authDone(); }
@@ -777,7 +890,7 @@
     el('logoutBtn').addEventListener('click', async () => {
       try { await api('/staff/lock', { method: 'POST' }); await api('/logout', { method: 'POST' }); } catch (err) { /* ignore */ }
       if (state.pollTimer) clearInterval(state.pollTimer);
-      state.staff = { gate: false, admin: false, visits: false }; state.revealed = {};
+      state.staff = { owner: false, sections: {} }; state.revealed = {}; state.acct = { emails: {}, temps: {} };
       updateStaffNav();
       showLogin();
     });
@@ -820,9 +933,14 @@
     });
 
     // staff
-    el('staffGateBtn').addEventListener('click', async () => {
-      if (state.staff.gate) { toast(t('nav.siteAdmin') + ' / ' + t('nav.siteVisits'), 'ok'); return; }
-      await unlockTier('gate');
+    el('accountsList').addEventListener('click', (event) => {
+      const b = event.target.closest('button[data-acc]');
+      if (b) accountAction(b.dataset.acc, b.dataset.id, b.dataset.name);
+    });
+    el('accountsRefresh').addEventListener('click', renderAccounts);
+    document.querySelector('#page-staff-perms').addEventListener('click', (event) => {
+      const b = event.target.closest('button[data-perm]');
+      if (b) permAction(b.dataset.perm, b.dataset.id);
     });
     el('pwCancel').addEventListener('click', () => closePw(false));
     el('pwModal').addEventListener('click', (event) => { if (event.target === el('pwModal')) closePw(false); });
@@ -834,9 +952,6 @@
         await api('/staff/unlock', { method: 'POST', body: { tier, password: el('pwInput').value } });
         await refreshStaffState();
         closePw(true);
-        if (tier === 'gate') {
-          toast(t('nav.siteAdmin') + ' ✓', 'ok');
-        }
       } catch (err) { el('pwError').textContent = err.message; }
     });
     el('visitsRefresh').addEventListener('click', renderVisits);
@@ -858,7 +973,8 @@
   async function boot() {
     bindEvents();
     try {
-      await api('/session');
+      const sess = await api('/session');
+      if (sess.mustChange) { showLogin(); window.__showAuthForm('change'); return; }
       showApp();
       await enterApp();
     } catch (err) {
