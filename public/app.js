@@ -49,7 +49,7 @@
     const res = await fetch('/api' + path, opts);
     let data = {};
     try { data = await res.json(); } catch (err) { data = {}; }
-    if (res.status === 401 && path !== '/login' && path !== '/staff/unlock') {
+    if (res.status === 401 && path !== '/login' && path !== '/staff/unlock' && !path.startsWith('/auth/')) {
       showLogin();
       const error = new Error('unauthorized');
       error.unauthorized = true;
@@ -716,15 +716,45 @@
 
   function bindEvents() {
     bindExtra();
-    el('loginForm').addEventListener('submit', async (event) => {
-      event.preventDefault();
+    const forms = { login: 'formLogin', signup: 'formSignup', verify: 'formVerify', owner: 'formOwner' };
+    function showForm(name) {
+      Object.keys(forms).forEach((k) => { el(forms[k]).hidden = k !== name; });
+      el('authTabs').hidden = name === 'verify' || name === 'owner';
+      el('ownerLink').hidden = name !== 'login' && name !== 'signup';
+      document.querySelectorAll('#authTabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
       el('loginError').textContent = '';
-      try {
-        await api('/login', { method: 'POST', body: { password: el('passwordInput').value } });
-        showApp();
-        await enterApp();
-      } catch (err) { el('loginError').textContent = err.message; }
+    }
+    document.querySelectorAll('#authTabs button').forEach((b) => b.addEventListener('click', () => showForm(b.dataset.tab)));
+    el('ownerLink').addEventListener('click', () => showForm('owner'));
+    el('ownBack').addEventListener('click', () => showForm('login'));
+    el('vBack').addEventListener('click', () => showForm('signup'));
+    async function authDone() { showApp(); await enterApp(); }
+    el('formLogin').addEventListener('submit', async (event) => {
+      event.preventDefault(); el('loginError').textContent = '';
+      try { await api('/auth/login', { method: 'POST', body: { email: el('liEmail').value, password: el('liPass').value } }); await authDone(); }
+      catch (err) { el('loginError').textContent = err.message; }
     });
+    el('formSignup').addEventListener('submit', async (event) => {
+      event.preventDefault(); el('loginError').textContent = '';
+      const btn = el('suBtn'); const label = btn.textContent; btn.disabled = true; btn.textContent = t('auth.busy');
+      try {
+        await api('/auth/signup', { method: 'POST', body: { email: el('suEmail').value, username: el('suName').value, password: el('suPass').value } });
+        el('verifyHint').textContent = t('auth.sent', { email: el('suEmail').value.trim() });
+        el('vCode').value = ''; showForm('verify'); el('vCode').focus();
+      } catch (err) { el('loginError').textContent = err.message; }
+      finally { btn.disabled = false; btn.textContent = label; }
+    });
+    el('formVerify').addEventListener('submit', async (event) => {
+      event.preventDefault(); el('loginError').textContent = '';
+      try { await api('/auth/verify', { method: 'POST', body: { email: el('suEmail').value, code: el('vCode').value } }); await authDone(); }
+      catch (err) { el('loginError').textContent = err.message; }
+    });
+    el('formOwner').addEventListener('submit', async (event) => {
+      event.preventDefault(); el('loginError').textContent = '';
+      try { await api('/login', { method: 'POST', body: { password: el('passwordInput').value } }); await authDone(); }
+      catch (err) { el('loginError').textContent = err.message; }
+    });
+    showForm('login');
 
     el('logoutBtn').addEventListener('click', async () => {
       try { await api('/staff/lock', { method: 'POST' }); await api('/logout', { method: 'POST' }); } catch (err) { /* ignore */ }

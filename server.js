@@ -7,6 +7,8 @@ const store = require('./lib/store');
 const { BotManager, validateToken } = require('./lib/botManager');
 const catalog = require('./lib/catalog');
 const staff = require('./lib/staff');
+const accounts = require('./lib/accounts');
+const fs = require('fs');
 
 const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 3000);
 const SESSION_COOKIE = 'bp_session';
@@ -50,21 +52,45 @@ function parseCookies(header) {
   return out;
 }
 
-function issueSession() {
+function issueSession(uid) {
   const issued = Date.now().toString(36);
-  return issued + '.' + hmac(issued);
+  const u = Buffer.from(String(uid)).toString('base64url');
+  return issued + '.' + u + '.' + hmac(issued + ':' + u);
 }
 
-function sessionValid(req) {
+function sessionUid(req) {
   const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
-  if (!token) return false;
+  if (!token) return null;
   const parts = String(token).split('.');
-  if (parts.length !== 2) return false;
-  const expected = hmac(parts[0]);
-  if (parts[1].length !== expected.length) return false;
-  if (!crypto.timingSafeEqual(Buffer.from(parts[1]), Buffer.from(expected))) return false;
+  if (parts.length !== 3) return null;
+  const expected = hmac(parts[0] + ':' + parts[1]);
+  if (parts[2].length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(parts[2]), Buffer.from(expected))) return null;
   const age = Date.now() - parseInt(parts[0], 36);
-  return Number.isFinite(age) && age >= 0 && age < SESSION_TTL_MS;
+  if (!(Number.isFinite(age) && age >= 0 && age < SESSION_TTL_MS)) return null;
+  const uid = Buffer.from(parts[1], 'base64url').toString();
+  if (uid !== 'legacy' && !accounts.byId(uid)) return null;
+  return uid;
+}
+
+function setSession(req, res, uid) {
+  const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  res.cookie(SESSION_COOKIE, issueSession(uid), { httpOnly: true, sameSite: 'lax', secure: !!secure, maxAge: SESSION_TTL_MS, path: '/' });
+}
+
+const ownerOf = (bot) => bot.ownerId || 'legacy';
+
+// لو الإيميل ده هو إيميل صاحب الموقع، البوتات القديمة تتنقل لحسابه
+function claimLegacy(user) {
+  try {
+    const f = path.join(store.DATA_DIR, 'legacy-owner.txt');
+    if (!fs.existsSync(f)) return;
+    if (accounts.normEmail(fs.readFileSync(f, 'utf8')) !== user.email) return;
+    const db = store.readDb();
+    let n = 0;
+    for (const b of db.bots) if (!b.ownerId) { b.ownerId = user.id; n++; }
+    if (n) { store.writeDb(db); console.log('[accounts] اتنقل ' + n + ' بوت لحساب ' + user.email); }
+  } catch (e) { /* ignore */ }
 }
 
 function passwordMatches(input) {
@@ -103,18 +129,39 @@ app.get('/api/health', (req, res) => {
 });
 
 app.post('/api/login', (req, res) => {
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
   const body = req.body || {};
   if (!passwordMatches(body.password)) {
+    noteFailure(req);
     return res.status(401).json({ error: 'كلمة السر غلط' });
   }
-  const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
-  res.cookie(SESSION_COOKIE, issueSession(), {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: !!secure,
-    maxAge: SESSION_TTL_MS,
-    path: '/'
-  });
+  setSession(req, res, 'legacy');
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/signup', async (req, res) => {
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  noteFailure(req);
+  const r = await accounts.startSignup(req.body || {});
+  if (r.status !== 200) return res.status(r.status).json({ error: r.error });
+  res.json({ ok: true, sent: true });
+});
+
+app.post('/api/auth/verify', (req, res) => {
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  const r = accounts.verifySignup(req.body || {});
+  if (r.status !== 200) { noteFailure(req); return res.status(r.status).json({ error: r.error }); }
+  claimLegacy(r.user);
+  setSession(req, res, r.user.id);
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  const u = accounts.login((req.body || {}).email, (req.body || {}).password);
+  if (!u) { noteFailure(req); return res.status(401).json({ error: 'الإيميل أو كلمة السر غلط' }); }
+  claimLegacy(u);
+  setSession(req, res, u.id);
   res.json({ ok: true });
 });
 
@@ -124,15 +171,26 @@ app.post('/api/logout', (req, res) => {
 });
 
 app.use('/api', (req, res, next) => {
-  if (sessionValid(req)) return next();
+  const uid = sessionUid(req);
+  if (uid) { req.uid = uid; return next(); }
   res.status(401).json({ error: 'محتاج تسجيل دخول' });
 });
 
 app.get('/api/session', (req, res) => {
-  res.json({ ok: true });
+  const u = req.uid === 'legacy' ? null : accounts.byId(req.uid);
+  res.json({ ok: true, legacy: req.uid === 'legacy', username: u ? u.username : null, email: u ? u.email : null });
+});
+
+// كل حساب يشوف بوتاته بس
+app.param('id', (req, res, next, id) => {
+  if (req.path.startsWith('/api/staff/') || req.originalUrl.startsWith('/api/staff/')) return next();
+  const bot = store.readDb().bots.find((b) => b.id === id);
+  if (bot && ownerOf(bot) !== req.uid) return res.status(404).json({ error: 'البوت مش موجود' });
+  next();
 });
 
 app.post('/api/password', (req, res) => {
+  if (req.uid !== 'legacy') return res.status(403).json({ error: 'مش مسموح' });
   const body = req.body || {};
   const next = String(body.password || '');
   if (next.length < 8) return res.status(400).json({ error: 'كلمة السر الجديدة لازم تكون 8 حروف على الأقل' });
@@ -142,7 +200,7 @@ app.post('/api/password', (req, res) => {
 
 app.get('/api/bots', (req, res) => {
   const db = store.readDb();
-  res.json({ bots: db.bots.map(publicBot) });
+  res.json({ bots: db.bots.filter((b) => ownerOf(b) === req.uid).map(publicBot) });
 });
 
 app.post('/api/bots', async (req, res) => {
@@ -160,6 +218,7 @@ app.post('/api/bots', async (req, res) => {
 
   const db = store.readDb();
   let bot = db.bots.find((b) => b.id === identity.id);
+  if (bot && ownerOf(bot) !== req.uid) return res.status(409).json({ error: 'البوت ده مضاف بالفعل على حساب تاني.' });
   if (bot) {
     bot.tokenEnc = store.encrypt(token);
     bot.tokenHint = token.slice(-4);
@@ -175,6 +234,7 @@ app.post('/api/bots', async (req, res) => {
       globalName: identity.global_name || identity.username,
       avatarUrl: avatarUrl(identity),
       addedAt: new Date().toISOString(),
+      ownerId: req.uid === 'legacy' ? undefined : req.uid,
       autoStart: true,
       enabledCommands: []
     };
