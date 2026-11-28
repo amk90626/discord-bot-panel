@@ -6,7 +6,7 @@ const express = require('express');
 const store = require('./lib/store');
 const { BotManager, validateToken } = require('./lib/botManager');
 
-const PORT = Number(process.env.PORT || 3000);
+const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 3000);
 const SESSION_COOKIE = 'bp_session';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SESSION_SECRET = store.deriveSecret('session');
