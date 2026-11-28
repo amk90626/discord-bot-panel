@@ -5,6 +5,8 @@ const crypto = require('crypto');
 const express = require('express');
 const store = require('./lib/store');
 const { BotManager, validateToken } = require('./lib/botManager');
+const catalog = require('./lib/catalog');
+const staff = require('./lib/staff');
 
 const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 3000);
 const SESSION_COOKIE = 'bp_session';
@@ -16,6 +18,10 @@ const manager = new BotManager();
 
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '256kb' }));
+app.use((req, res, next) => {
+  if (req.method === 'GET' && (req.path === '/' || req.path === '/index.html')) staff.logVisit(req);
+  next();
+});
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
 
 function hmac(value) {
@@ -77,32 +83,10 @@ function publicBot(bot) {
     addedAt: bot.addedAt || null,
     autoStart: bot.autoStart !== false,
     tokenHint: bot.tokenHint || '',
-    commandCount: Array.isArray(bot.commands) ? bot.commands.length : 0,
+    enabledCommands: Array.isArray(bot.enabledCommands) ? bot.enabledCommands : [],
+    commandCount: Array.isArray(bot.enabledCommands) ? bot.enabledCommands.length : 0,
     runtime: manager.status(bot.id)
   };
-}
-
-function sanitizeCommands(input) {
-  if (!Array.isArray(input)) throw new Error('صيغة الأوامر مش صح');
-  if (input.length > 100) throw new Error('الحد الأقصى 100 أمر للبوت الواحد');
-  return input.map((raw) => {
-    const item = raw && typeof raw === 'object' ? raw : {};
-    const trigger = String(item.trigger || '').trim();
-    const response = String(item.response || '').trim();
-    if (!trigger) throw new Error('كل أمر لازم يكون ليه كلمة تشغيل');
-    if (trigger.length > 120) throw new Error('كلمة التشغيل طويلة أوي (120 حرف كحد أقصى)');
-    if (!response) throw new Error('اكتب الرد اللي البوت يبعته');
-    if (response.length > 2000) throw new Error('الرد طويل أوي (2000 حرف كحد أقصى)');
-    const match = ['exact', 'starts', 'contains'].includes(item.match) ? item.match : 'exact';
-    return {
-      id: item.id && String(item.id).length <= 40 ? String(item.id) : crypto.randomUUID(),
-      trigger,
-      match,
-      response,
-      enabled: item.enabled !== false,
-      createdAt: item.createdAt || new Date().toISOString()
-    };
-  });
 }
 
 app.get('/api/health', (req, res) => {
@@ -183,7 +167,7 @@ app.post('/api/bots', async (req, res) => {
       avatarUrl: avatarUrl(identity),
       addedAt: new Date().toISOString(),
       autoStart: true,
-      commands: []
+      enabledCommands: []
     };
     db.bots.push(bot);
   }
@@ -196,13 +180,15 @@ app.get('/api/bots/:id', (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
   if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
-  res.json({ bot: publicBot(bot), commands: bot.commands || [] });
+  res.json({ bot: publicBot(bot) });
 });
 
 app.post('/api/bots/:id/start', async (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
   if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  bot.autoStart = true;
+  store.writeDb(db);
   const status = await manager.start(bot);
   res.json({ runtime: status });
 });
@@ -211,6 +197,8 @@ app.post('/api/bots/:id/stop', (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
   if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  bot.autoStart = false;
+  store.writeDb(db);
   res.json({ runtime: manager.stop(bot.id) });
 });
 
@@ -218,6 +206,8 @@ app.post('/api/bots/:id/restart', async (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
   if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  bot.autoStart = true;
+  store.writeDb(db);
   const status = await manager.restart(bot);
   res.json({ runtime: status });
 });
@@ -232,26 +222,120 @@ app.delete('/api/bots/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/bots/:id/commands', (req, res) => {
-  const db = store.readDb();
-  const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
-  res.json({ commands: bot.commands || [] });
+// ---------- كتالوج الأوامر ----------
+app.get('/api/catalog', (req, res) => {
+  res.json({ categories: catalog.publicCatalog() });
 });
 
-app.put('/api/bots/:id/commands', (req, res) => {
+async function setCommand(req, res, enable) {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
-  let commands;
-  try {
-    commands = sanitizeCommands((req.body || {}).commands);
-  } catch (err) {
-    return res.status(400).json({ error: err.message });
-  }
-  bot.commands = commands;
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود', code: 'bot_not_found' });
+  const cmd = catalog.findCommand(req.params.cmd);
+  if (!cmd) return res.status(404).json({ error: 'الأمر مش موجود في الكتالوج', code: 'cmd_not_found' });
+  const list = new Set(bot.enabledCommands || []);
+  if (enable) list.add(cmd.id); else list.delete(cmd.id);
+  bot.enabledCommands = Array.from(list);
   store.writeDb(db);
-  res.json({ commands });
+  const sync = await manager.syncCommands(bot);
+  res.json({ enabledCommands: bot.enabledCommands, sync });
+}
+
+app.post('/api/bots/:id/commands/:cmd', (req, res) => setCommand(req, res, true));
+app.delete('/api/bots/:id/commands/:cmd', (req, res) => setCommand(req, res, false));
+
+// ---------- إدارة الموقع (ثلاث مستويات بكلمات سر منفصلة) ----------
+const TIER_TTL_MS = 12 * 60 * 60 * 1000;
+const attempts = new Map();
+
+function tierCookie(tier) { return 'bp_' + tier; }
+
+function issueTier(tier) {
+  const issued = Date.now().toString(36);
+  return issued + '.' + hmac(tier + ':' + issued);
+}
+
+function tierValid(req, tier) {
+  const token = parseCookies(req.headers.cookie)[tierCookie(tier)];
+  if (!token) return false;
+  const parts = String(token).split('.');
+  if (parts.length !== 2) return false;
+  const expected = hmac(tier + ':' + parts[0]);
+  if (parts[1].length !== expected.length) return false;
+  if (!crypto.timingSafeEqual(Buffer.from(parts[1]), Buffer.from(expected))) return false;
+  const age = Date.now() - parseInt(parts[0], 36);
+  return Number.isFinite(age) && age >= 0 && age < TIER_TTL_MS;
+}
+
+function tooManyAttempts(req) {
+  const key = req.ip || 'x';
+  const now = Date.now();
+  const list = (attempts.get(key) || []).filter((t) => now - t < 60000);
+  attempts.set(key, list);
+  return list.length >= 8;
+}
+
+function noteFailure(req) {
+  const key = req.ip || 'x';
+  const list = attempts.get(key) || [];
+  list.push(Date.now());
+  attempts.set(key, list);
+}
+
+function requireTier(tier) {
+  return (req, res, next) => {
+    if (!tierValid(req, 'gate') || (tier !== 'gate' && !tierValid(req, tier))) {
+      return res.status(403).json({ error: 'مش مسموح', code: 'forbidden' });
+    }
+    next();
+  };
+}
+
+app.get('/api/staff/state', (req, res) => {
+  res.json({
+    gate: tierValid(req, 'gate'),
+    admin: tierValid(req, 'gate') && tierValid(req, 'admin'),
+    visits: tierValid(req, 'gate') && tierValid(req, 'visits')
+  });
+});
+
+app.post('/api/staff/unlock', (req, res) => {
+  const tier = String((req.body || {}).tier || '');
+  if (!staff.TIERS.includes(tier)) return res.status(400).json({ error: 'غلط', code: 'bad_request' });
+  if (tier !== 'gate' && !tierValid(req, 'gate')) return res.status(403).json({ error: 'مش مسموح', code: 'forbidden' });
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.', code: 'too_many' });
+  if (!staff.configured(tier)) return res.status(409).json({ error: 'كلمة السر دي لسه ما اتحددتش على السيرفر.', code: 'not_configured' });
+  if (!staff.verify(tier, (req.body || {}).password)) {
+    noteFailure(req);
+    return res.status(401).json({ error: 'كلمة السر غلط', code: 'wrong_password' });
+  }
+  const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  res.cookie(tierCookie(tier), issueTier(tier), { httpOnly: true, sameSite: 'lax', secure: !!secure, maxAge: TIER_TTL_MS, path: '/' });
+  res.json({ ok: true });
+});
+
+app.post('/api/staff/lock', (req, res) => {
+  for (const tier of staff.TIERS) res.clearCookie(tierCookie(tier), { path: '/' });
+  res.json({ ok: true });
+});
+
+app.get('/api/staff/bots', requireTier('admin'), (req, res) => {
+  res.json({ bots: store.readDb().bots.map(publicBot) });
+});
+
+app.post('/api/staff/bots/:id/token', requireTier('admin'), (req, res) => {
+  const bot = store.readDb().bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود', code: 'bot_not_found' });
+  try {
+    res.json({ token: store.decrypt(bot.tokenEnc) });
+  } catch (err) {
+    res.status(500).json({ error: 'التوكن المخزّن مش مقروء', code: 'token_unreadable' });
+  }
+});
+
+app.get('/api/staff/visits', requireTier('visits'), (req, res) => {
+  const all = staff.listVisits();
+  res.json({ total: all.length, visits: all.slice(0, 500) });
 });
 
 app.use((req, res) => {

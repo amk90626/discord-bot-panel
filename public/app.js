@@ -1,17 +1,22 @@
 (function () {
   'use strict';
 
-  const state = { bots: [], selectedId: null, editingId: null, page: 'bots', pollTimer: null };
-
+  const t = (k, p) => window.I18N.t(k, p);
+  const state = {
+    bots: [], selectedId: null, page: 'bots', pollTimer: null,
+    catalog: null, staff: { gate: false, admin: false, visits: false },
+    syncNote: '', revealed: {}, shown: { total: 0, online: 0, offline: 0, problem: 0 }
+  };
   const el = (id) => document.getElementById(id);
+  const PAGE_TITLES = {
+    bots: 'nav.bots', add: 'nav.add', commands: 'nav.commands', status: 'nav.status',
+    devs: 'nav.devs', about: 'nav.about', 'staff-admin': 'nav.siteAdmin', 'staff-visits': 'nav.siteVisits'
+  };
 
   function esc(value) {
     return String(value == null ? '' : value)
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;')
-      .replaceAll("'", '&#39;');
+      .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
   }
 
   let toastTimer = null;
@@ -21,7 +26,7 @@
     box.className = 'toast ' + (kind || '');
     box.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { box.hidden = true; }, 3800);
+    toastTimer = setTimeout(() => { box.hidden = true; }, 4200);
   }
 
   function showLogin() {
@@ -30,7 +35,6 @@
     el('passwordInput').value = '';
     el('passwordInput').focus();
   }
-
   function showApp() {
     el('loginScreen').hidden = true;
     el('app').hidden = false;
@@ -45,185 +49,326 @@
     const res = await fetch('/api' + path, opts);
     let data = {};
     try { data = await res.json(); } catch (err) { data = {}; }
-    if (res.status === 401 && path !== '/login') {
+    if (res.status === 401 && path !== '/login' && path !== '/staff/unlock') {
       showLogin();
       const error = new Error('unauthorized');
       error.unauthorized = true;
       throw error;
     }
-    if (!res.ok) throw new Error(data.error || 'حصل خطأ، جرّب تاني');
+    if (!res.ok) {
+      const error = new Error(errText(data));
+      error.code = data.code;
+      throw error;
+    }
     return data;
   }
 
-  const STATUS_LABEL = {
-    online: 'متصل',
-    stopped: 'متوقف',
-    starting: 'بيبدأ…',
-    error: 'مشكلة'
-  };
+  function errText(data) {
+    if (data && data.code && I18N_HAS('err.' + data.code)) return t('err.' + data.code);
+    if (window.I18N.lang === 'en' && !(data && data.code)) return (data && data.error && /^[\x00-\x7f]*$/.test(data.error)) ? data.error : t('err.generic');
+    return (data && data.error) || t('err.generic');
+  }
+  function I18N_HAS(key) { return t(key) !== key; }
 
+  function statusLabel(status) { return t('state.' + (status || 'stopped')); }
   function statusPill(runtime) {
     const status = (runtime && runtime.status) || 'stopped';
-    return '<span class="pill ' + esc(status) + '">' + esc(STATUS_LABEL[status] || status) + '</span>';
+    return '<span class="pill ' + esc(status) + '">' + esc(statusLabel(status)) + '</span>';
   }
-
-  function avatarHtml(bot, size) {
-    const cls = size === 'small' ? 'avatar' : 'avatar';
-    if (bot.avatarUrl) {
-      return '<div class="' + cls + '"><img src="' + esc(bot.avatarUrl) + '" alt="" /></div>';
-    }
+  function avatarHtml(bot) {
+    if (bot.avatarUrl) return '<div class="avatar"><img src="' + esc(bot.avatarUrl) + '" alt="" /></div>';
     const letter = (bot.displayName || bot.username || '?').trim().charAt(0).toUpperCase();
-    return '<div class="' + cls + '">' + esc(letter) + '</div>';
+    return '<div class="avatar">' + esc(letter) + '</div>';
+  }
+  function selectedBot() { return state.bots.find((b) => b.id === state.selectedId) || null; }
+  function locale() { return window.I18N.lang === 'ar' ? 'ar-EG' : 'en-GB'; }
+  function fmtDateTime(ms) {
+    return new Date(ms).toLocaleString(locale(), { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+  function fmtDuration(ms) {
+    let s = Math.max(0, Math.floor(ms / 1000));
+    const d = Math.floor(s / 86400); s -= d * 86400;
+    const h = Math.floor(s / 3600); s -= h * 3600;
+    const m = Math.floor(s / 60); s -= m * 60;
+    const ar = window.I18N.lang === 'ar';
+    const parts = [];
+    if (d) parts.push(d + (ar ? ' يوم' : 'd'));
+    if (d || h) parts.push(h + (ar ? ' ساعة' : 'h'));
+    if (d || h || m) parts.push(m + (ar ? ' دقيقة' : 'm'));
+    parts.push(s + (ar ? ' ثانية' : 's'));
+    return parts.join(ar ? ' و ' : ' ');
   }
 
-  function selectedBot() {
-    return state.bots.find((b) => b.id === state.selectedId) || null;
-  }
-
+  // ---------- picker ----------
   function renderPicker() {
     const select = el('botSelect');
     if (!state.bots.length) {
-      select.innerHTML = '<option value="">مفيش بوتات</option>';
+      select.innerHTML = '<option value="">' + esc(t('picker.none')) + '</option>';
       select.disabled = true;
       return;
     }
     select.disabled = false;
-    select.innerHTML = state.bots
-      .map((bot) => '<option value="' + esc(bot.id) + '">' + esc(bot.displayName || bot.username) + ' · ' + esc(STATUS_LABEL[(bot.runtime && bot.runtime.status) || 'stopped'] || '') + '</option>')
-      .join('');
-    if (!state.selectedId || !state.bots.some((b) => b.id === state.selectedId)) {
-      state.selectedId = state.bots[0].id;
-    }
+    select.innerHTML = state.bots.map((bot) =>
+      '<option value="' + esc(bot.id) + '">' + esc(bot.displayName || bot.username) + ' · ' + esc(statusLabel(bot.runtime && bot.runtime.status)) + '</option>').join('');
+    if (!state.selectedId || !state.bots.some((b) => b.id === state.selectedId)) state.selectedId = state.bots[0].id;
     select.value = state.selectedId;
   }
 
+  // ---------- banner ----------
+  function counts() {
+    const total = state.bots.length;
+    let online = 0, problem = 0;
+    state.bots.forEach((b) => {
+      const s = b.runtime && b.runtime.status;
+      if (s === 'online') online++;
+      else if (s === 'error') problem++;
+    });
+    return { total, online, problem, offline: total - online - problem };
+  }
+  function countUp(id, to) {
+    const node = el(id);
+    const from = state.shown[id] != null ? state.shown[id] : 0;
+    if (from === to && node.textContent === String(to)) return;
+    const start = performance.now();
+    const dur = 700;
+    function frame(now) {
+      const p = Math.min(1, (now - start) / dur);
+      node.textContent = String(Math.round(from + (to - from) * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+  function renderBanner() {
+    const c = counts();
+    countUp('statTotal', c.total); state.shown.statTotal = c.total;
+    countUp('statOnline', c.online); state.shown.statOnline = c.online;
+    countUp('statOffline', c.offline); state.shown.statOffline = c.offline;
+    countUp('statProblem', c.problem); state.shown.statProblem = c.problem;
+    const text = t('stats.ticker', c);
+    const item = '<span>' + esc(text) + '</span>';
+    el('tickerTrack').innerHTML = item.repeat(6);
+  }
+
+  // ---------- bots list ----------
   function renderBots() {
-    const grid = el('botGrid');
+    renderBanner();
     el('botsEmpty').hidden = state.bots.length > 0;
-    grid.innerHTML = state.bots.map((bot) => {
+    el('botGrid').innerHTML = state.bots.map((bot) => {
       const runtime = bot.runtime || {};
       const errorBox = runtime.error ? '<div class="bot-error">' + esc(runtime.error) + '</div>' : '';
-      const warnBox = runtime.needsMessageContent
-        ? '<div class="bot-warn">البوت متصل بس مش هيقرا الرسايل: فعّل Message Content Intent من الديفيلوبر بورتال وأعد التشغيل.</div>'
-        : '';
-      return '' +
-        '<article class="bot-card">' +
-          '<div class="bot-top">' +
-            avatarHtml(bot) +
-            '<div class="bot-meta">' +
-              '<strong>' + esc(bot.displayName || bot.username) + '</strong>' +
-              '<small>@' + esc(bot.username) + ' · ****' + esc(bot.tokenHint || '') + '</small>' +
-            '</div>' +
-            statusPill(runtime) +
-          '</div>' +
-          '<div class="bot-stats">' +
-            '<span>' + esc(String(runtime.guilds || 0)) + ' سيرفر</span>' +
-            '<span>' + esc(String(bot.commandCount || 0)) + ' أمر</span>' +
-            '<span>' + esc(bot.autoStart === false ? 'تشغيل يدوي' : 'تشغيل تلقائي') + '</span>' +
-          '</div>' +
-          warnBox + errorBox +
-          '<div class="bot-actions">' +
-            '<button class="btn ghost small" data-act="start" data-id="' + esc(bot.id) + '">تشغيل</button>' +
-            '<button class="btn ghost small" data-act="stop" data-id="' + esc(bot.id) + '">إيقاف</button>' +
-            '<button class="btn ghost small" data-act="restart" data-id="' + esc(bot.id) + '">إعادة تشغيل</button>' +
-            '<button class="btn primary small" data-act="config" data-id="' + esc(bot.id) + '">ضبط البوت</button>' +
-            '<button class="btn danger small" data-act="delete" data-id="' + esc(bot.id) + '">حذف</button>' +
-          '</div>' +
-        '</article>';
+      return '<article class="bot-card">' +
+        '<div class="bot-top">' + avatarHtml(bot) +
+        '<div class="bot-meta"><strong>' + esc(bot.displayName || bot.username) + '</strong><small>@' + esc(bot.username) + ' · ****' + esc(bot.tokenHint || '') + '</small></div>' +
+        statusPill(runtime) + '</div>' +
+        '<div class="bot-stats"><span>' + esc(t('bots.guilds', { n: runtime.guilds || 0 })) + '</span><span>' + esc(t('bots.cmds', { n: bot.commandCount || 0 })) + '</span><span>' + esc(bot.autoStart === false ? t('bots.manual') : t('bots.auto')) + '</span></div>' +
+        errorBox +
+        '<div class="bot-actions">' +
+        '<button class="btn ghost small" data-act="start" data-id="' + esc(bot.id) + '">' + esc(t('act.start')) + '</button>' +
+        '<button class="btn ghost small" data-act="stop" data-id="' + esc(bot.id) + '">' + esc(t('act.stop')) + '</button>' +
+        '<button class="btn ghost small" data-act="restart" data-id="' + esc(bot.id) + '">' + esc(t('act.restart')) + '</button>' +
+        '<button class="btn primary small" data-act="commands" data-id="' + esc(bot.id) + '">' + esc(t('bots.manage')) + '</button>' +
+        '<button class="btn ghost small" data-act="status" data-id="' + esc(bot.id) + '">' + esc(t('bots.statusBtn')) + '</button>' +
+        '<button class="btn danger small" data-act="delete" data-id="' + esc(bot.id) + '">' + esc(t('act.delete')) + '</button>' +
+        '</div></article>';
     }).join('');
   }
 
-  const MODE_LABEL = { exact: 'الرسالة كلها', starts: 'تبدأ بـ', contains: 'فيها' };
-
-  function renderConfig() {
+  // ---------- commands page ----------
+  function inviteUrl(bot) {
+    return 'https://discord.com/oauth2/authorize?client_id=' + encodeURIComponent(bot.id) + '&scope=bot%20applications.commands&permissions=1099511627782';
+  }
+  async function renderCommands() {
     const bot = selectedBot();
-    const body = el('configBody');
-    const empty = el('configEmpty');
-    if (!bot) {
-      body.hidden = true;
-      empty.hidden = false;
-      return;
+    el('cmdEmptyBots').hidden = !!bot;
+    el('cmdBody').hidden = !bot;
+    if (!bot) return;
+    if (!state.catalog) {
+      try { state.catalog = (await api('/catalog')).categories; } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); return; }
     }
-    empty.hidden = true;
-    body.hidden = false;
-
-    el('configBotMini').innerHTML = avatarHtml(bot) +
-      '<div class="bot-meta"><strong>' + esc(bot.displayName || bot.username) + '</strong>' +
-      '<small>@' + esc(bot.username) + '</small></div>';
-
-    const runtime = bot.runtime || {};
-    const bits = [STATUS_LABEL[runtime.status] || 'متوقف'];
-    if (runtime.tag) bits.push(runtime.tag);
-    if (runtime.guilds) bits.push(runtime.guilds + ' سيرفر');
-    el('configStatus').textContent = bits.join(' · ') + (runtime.error ? ' — ' + runtime.error : '');
-    loadCommands(bot.id);
+    const enabled = new Set(bot.enabledCommands || []);
+    el('cmdBotMini').innerHTML = avatarHtml(bot) + '<div class="bot-meta"><strong>' + esc(bot.displayName || bot.username) + '</strong><small>@' + esc(bot.username) + '</small></div>';
+    el('cmdEnabledCount').textContent = t('commands.enabledCount', { n: enabled.size });
+    el('inviteLink').value = inviteUrl(bot);
+    el('cmdSyncNote').textContent = state.syncNote || '';
+    const lang = window.I18N.lang;
+    el('catalogList').innerHTML = state.catalog.map((cat) => {
+      const cards = cat.commands.map((cmd) => {
+        const on = enabled.has(cmd.id);
+        const opts = (cmd.options || []).map((o) =>
+          '<code>' + esc(o.name) + '</code> <small>(' + esc(o.required ? t('commands.required') : t('commands.optional')) + ')</small>').join(' · ');
+        return '<div class="cmd-card' + (on ? ' on' : '') + '">' +
+          '<div class="cmd-card-main"><div class="cmd-trigger" dir="ltr">' + esc(cmd.slash) + '</div>' +
+          '<div class="cmd-desc">' + esc(cmd.description[lang] || cmd.description.ar) + '</div>' +
+          (opts ? '<div class="cmd-opts muted small">' + esc(t('commands.params')) + ' ' + opts + '</div>' : '') + '</div>' +
+          '<div class="cmd-card-act">' + (on ? '<span class="chip ok">' + esc(t('commands.enabled')) + '</span>' : '') +
+          '<button class="btn ' + (on ? 'danger' : 'primary') + ' small" data-cmd="' + (on ? 'remove' : 'add') + '" data-id="' + esc(cmd.id) + '">' + esc(on ? t('commands.remove') : t('commands.add')) + '</button></div></div>';
+      }).join('');
+      return '<div class="card cat"><h3>' + esc(cat.name[lang] || cat.name.ar) + '</h3><div class="cmd-grid">' + cards + '</div></div>';
+    }).join('');
   }
 
-  async function loadCommands(botId) {
+  function syncMessage(sync) {
+    if (!sync) return '';
+    if (!sync.applied) return t('commands.syncOffline');
+    const guilds = sync.guilds || [];
+    if (!guilds.length) return t('commands.syncNoGuilds');
+    const ok = guilds.filter((g) => g.ok).length;
+    const bad = guilds.filter((g) => !g.ok);
+    let msg = ok ? t('commands.syncOk', { n: ok }) : '';
+    if (bad.length) {
+      const missing = bad.filter((g) => g.error === 'missing_scope').length;
+      msg += (msg ? ' ' : '') + (missing ? t('commands.syncMissing', { n: missing }) : t('commands.syncFail', { n: bad.length }));
+    }
+    return msg;
+  }
+
+  async function toggleCommand(cmdId, enable) {
+    const bot = selectedBot();
+    if (!bot) return;
     try {
-      const data = await api('/bots/' + encodeURIComponent(botId) + '/commands');
-      if (state.selectedId !== botId) return;
-      renderCommands(data.commands || []);
+      const data = await api('/bots/' + encodeURIComponent(bot.id) + '/commands/' + encodeURIComponent(cmdId), { method: enable ? 'POST' : 'DELETE' });
+      bot.enabledCommands = data.enabledCommands || [];
+      bot.commandCount = bot.enabledCommands.length;
+      state.syncNote = syncMessage(data.sync);
+      toast(t(enable ? 'commands.added' : 'commands.removed', { cmd: '/' + cmdId }) + (state.syncNote ? ' — ' + state.syncNote : ''), 'ok');
+      renderCommands();
+    } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
+  }
+
+  // ---------- status page ----------
+  function renderStatus() {
+    const bot = selectedBot();
+    el('statusEmptyBots').hidden = !!bot;
+    el('statusBody').hidden = !bot;
+    if (!bot) return;
+    const rt = bot.runtime || {};
+    el('statusBotMini').innerHTML = avatarHtml(bot) + '<div class="bot-meta"><strong>' + esc(bot.displayName || bot.username) + '</strong><small>@' + esc(bot.username) + '</small></div>';
+    el('statusPill').innerHTML = statusPill(rt);
+    const online = rt.status === 'online' && rt.onlineSince;
+    el('stOnlineSince').textContent = online ? fmtDateTime(rt.onlineSince) : '—';
+    el('stUptime').textContent = online ? fmtDuration(Date.now() - rt.onlineSince) : '—';
+    el('stPing').textContent = rt.ping != null ? rt.ping + ' ms' : '—';
+    el('stGuilds').textContent = online ? String(rt.guilds || 0) : '—';
+    el('stTag').textContent = rt.tag || '—';
+    el('stCommands').textContent = String(bot.commandCount || 0);
+    const err = el('stError');
+    err.hidden = !rt.error;
+    err.textContent = rt.error || '';
+  }
+
+  // ---------- about ----------
+  function renderAbout() { el('aboutBody').innerHTML = t('about.html'); }
+
+  // ---------- staff ----------
+  function updateStaffNav() {
+    el('staffNav').hidden = !state.staff.gate;
+  }
+  async function refreshStaffState() {
+    try { state.staff = await api('/staff/state'); } catch (err) { /* ignore */ }
+    updateStaffNav();
+  }
+
+  let pwResolve = null;
+  function askPassword(tier) {
+    return new Promise((resolve) => {
+      pwResolve = { resolve, tier };
+      el('pwTitle').textContent = t('staff.' + tier + 'Title');
+      el('pwHint').textContent = t('staff.' + tier + 'Hint');
+      el('pwInput').value = '';
+      el('pwError').textContent = '';
+      el('pwModal').hidden = false;
+      el('pwInput').focus();
+    });
+  }
+  function closePw(ok) {
+    el('pwModal').hidden = true;
+    if (pwResolve) { pwResolve.resolve(ok); pwResolve = null; }
+  }
+
+  async function unlockTier(tier) {
+    const ok = await askPassword(tier);
+    return ok;
+  }
+
+  async function renderAdmin() {
+    try {
+      const data = await api('/staff/bots');
+      el('adminEmpty').hidden = data.bots.length > 0;
+      el('adminList').innerHTML = data.bots.map((bot) => {
+        const rt = bot.runtime || {};
+        const tok = state.revealed[bot.id];
+        return '<div class="card admin-row"><div class="admin-head">' + avatarHtml(bot) +
+          '<div class="bot-meta"><strong>' + esc(bot.displayName || bot.username) + '</strong><small>@' + esc(bot.username) + ' · ' + esc(t('staff.id')) + ' ' + esc(bot.id) + '</small></div>' +
+          statusPill(rt) + '</div>' +
+          (rt.error ? '<div class="bot-error">' + esc(rt.error) + '</div>' : '') +
+          (tok ? '<div class="token-box" dir="ltr"><code>' + esc(tok) + '</code><button class="btn ghost small" data-adm="copy" data-id="' + esc(bot.id) + '">' + esc(t('act.copy')) + '</button></div>' : '') +
+          '<div class="bot-actions">' +
+          '<button class="btn ghost small" data-adm="token" data-id="' + esc(bot.id) + '">' + esc(tok ? t('act.hideToken') : t('act.showToken')) + '</button>' +
+          '<button class="btn ghost small" data-adm="start" data-id="' + esc(bot.id) + '">' + esc(t('act.start')) + '</button>' +
+          '<button class="btn ghost small" data-adm="stop" data-id="' + esc(bot.id) + '">' + esc(t('act.stop')) + '</button>' +
+          '<button class="btn danger small" data-adm="delete" data-id="' + esc(bot.id) + '">' + esc(t('act.delete')) + '</button>' +
+          '</div></div>';
+      }).join('');
     } catch (err) {
+      if (err.code === 'forbidden') { state.staff.admin = false; goPage('bots'); return; }
       if (!err.unauthorized) toast(err.message, 'err');
     }
   }
 
-  let currentCommands = [];
-
-  function renderCommands(commands) {
-    currentCommands = commands;
-    el('cmdCount').textContent = commands.length + ' أمر';
-    el('cmdEmpty').hidden = commands.length > 0;
-    el('cmdList').innerHTML = commands.map((cmd) => '' +
-      '<div class="cmd-row' + (cmd.enabled === false ? ' disabled' : '') + '">' +
-        '<div class="cmd-main">' +
-          '<div class="cmd-trigger">' + esc(cmd.trigger) + '</div>' +
-          '<div class="cmd-mode">المطابقة: ' + esc(MODE_LABEL[cmd.match] || MODE_LABEL.exact) + (cmd.enabled === false ? ' · معطّل' : '') + '</div>' +
-          '<div class="cmd-response">' + esc(cmd.response) + '</div>' +
-        '</div>' +
-        '<div class="cmd-actions">' +
-          '<button class="btn ghost small" data-cmd="toggle" data-id="' + esc(cmd.id) + '">' + (cmd.enabled === false ? 'تفعيل' : 'تعطيل') + '</button>' +
-          '<button class="btn ghost small" data-cmd="edit" data-id="' + esc(cmd.id) + '">تعديل</button>' +
-          '<button class="btn danger small" data-cmd="delete" data-id="' + esc(cmd.id) + '">حذف</button>' +
-        '</div>' +
-      '</div>').join('');
-  }
-
-  async function saveCommands(next, successMessage) {
-    const bot = selectedBot();
-    if (!bot) return;
+  async function renderVisits() {
     try {
-      const data = await api('/bots/' + encodeURIComponent(bot.id) + '/commands', { method: 'PUT', body: { commands: next } });
-      renderCommands(data.commands || []);
-      await refreshBots(true);
-      if (successMessage) toast(successMessage, 'ok');
+      const data = await api('/staff/visits');
+      el('visitsTotal').textContent = t('staff.visitsTotal', { n: data.total, m: data.visits.length });
+      el('visitsBody').innerHTML = data.visits.length
+        ? data.visits.map((v, i) => '<tr><td>' + (data.total - i) + '</td><td>' + esc(fmtDateTime(v.t)) + '</td><td dir="ltr">' + esc(v.ip) + '</td><td dir="ltr" class="ua">' + esc(v.ua) + '</td></tr>').join('')
+        : '<tr><td colspan="4" class="muted">' + esc(t('staff.noVisits')) + '</td></tr>';
     } catch (err) {
-      if (!err.unauthorized) el('cmdError').textContent = err.message;
+      if (err.code === 'forbidden') { state.staff.visits = false; goPage('bots'); return; }
+      if (!err.unauthorized) toast(err.message, 'err');
     }
   }
 
-  function resetCommandForm() {
-    state.editingId = null;
-    el('cmdTrigger').value = '';
-    el('cmdResponse').value = '';
-    el('cmdMatch').value = 'exact';
-    el('saveCmdBtn').textContent = 'حفظ الأمر';
-    el('cancelEditBtn').hidden = true;
-    el('cmdError').textContent = '';
+  async function adminAction(action, botId) {
+    if (action === 'token') {
+      if (state.revealed[botId]) { delete state.revealed[botId]; renderAdmin(); return; }
+      try {
+        const data = await api('/staff/bots/' + encodeURIComponent(botId) + '/token', { method: 'POST' });
+        state.revealed[botId] = data.token;
+        renderAdmin();
+      } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
+      return;
+    }
+    if (action === 'copy') {
+      try { await navigator.clipboard.writeText(state.revealed[botId] || ''); toast(t('toast.copied'), 'ok'); } catch (err) { /* ignore */ }
+      return;
+    }
+    await handleBotAction(action, botId, true);
+    renderAdmin();
   }
 
-  function goPage(page) {
+  // ---------- navigation ----------
+  async function goPage(page) {
+    if (page === 'staff-admin' && !state.staff.admin) {
+      if (!(await unlockTier('admin'))) return;
+    }
+    if (page === 'staff-visits' && !state.staff.visits) {
+      if (!(await unlockTier('visits'))) return;
+    }
     state.page = page;
-    document.querySelectorAll('.page').forEach((section) => {
-      section.hidden = section.id !== 'page-' + page;
-    });
-    document.querySelectorAll('.nav-item').forEach((item) => {
-      item.classList.toggle('active', item.dataset.page === page);
-    });
-    el('pageTitle').textContent = page === 'bots' ? 'قائمة بوتاتي' : page === 'add' ? 'إضافة بوت' : 'ضبط البوت';
-    if (page === 'config') renderConfig();
-    if (page === 'bots') renderBots();
+    document.querySelectorAll('.page').forEach((s) => { s.hidden = s.id !== 'page-' + page; });
+    document.querySelectorAll('.nav-item').forEach((item) => { item.classList.toggle('active', item.dataset.page === page); });
+    el('pageTitle').textContent = t(PAGE_TITLES[page] || 'nav.bots');
+    renderCurrent();
+  }
+
+  function renderCurrent() {
+    el('pageTitle').textContent = t(PAGE_TITLES[state.page] || 'nav.bots');
+    if (state.page === 'bots') renderBots();
+    if (state.page === 'commands') renderCommands();
+    if (state.page === 'status') renderStatus();
+    if (state.page === 'about') renderAbout();
+    if (state.page === 'staff-admin') renderAdmin();
+    if (state.page === 'staff-visits') renderVisits();
   }
 
   async function refreshBots(silent) {
@@ -234,57 +379,51 @@
       if (!state.selectedId && state.bots.length) state.selectedId = state.bots[0].id;
       renderPicker();
       if (state.page === 'bots') renderBots();
-      if (state.page === 'config') renderConfig();
+      if (state.page === 'status') renderStatus();
+      if (state.page === 'staff-admin') renderAdmin();
       const online = state.bots.filter((b) => b.runtime && b.runtime.status === 'online').length;
       el('serverDot').className = 'dot ' + (online ? 'on' : 'off');
-      el('serverState').textContent = state.bots.length
-        ? online + ' من ' + state.bots.length + ' شغالين'
-        : 'مفيش بوتات مضافة';
+      el('serverState').textContent = state.bots.length ? t('server.count', { online, total: state.bots.length }) : t('server.none');
     } catch (err) {
       if (!err.unauthorized && !silent) toast(err.message, 'err');
       el('serverDot').className = 'dot off';
-      el('serverState').textContent = 'مش قادر أوصل للسيرفر';
+      el('serverState').textContent = t('server.down');
     }
   }
 
   function startPolling() {
     if (state.pollTimer) clearInterval(state.pollTimer);
-    state.pollTimer = setInterval(() => {
-      if (!document.hidden) refreshBots(true);
-    }, 6000);
+    state.pollTimer = setInterval(() => { if (!document.hidden) refreshBots(true); }, 4000);
+    setInterval(() => { if (state.page === 'status' && !document.hidden) renderStatus(); }, 1000);
   }
 
-  async function handleBotAction(action, botId) {
+  async function handleBotAction(action, botId, quiet) {
     const bot = state.bots.find((b) => b.id === botId);
-    if (!bot) return;
-    if (action === 'config') {
-      state.selectedId = botId;
-      renderPicker();
-      goPage('config');
-      return;
+    if (action === 'commands' || action === 'status') {
+      state.selectedId = botId; renderPicker(); goPage(action); return;
+    }
+    if (!bot && action !== 'delete') {
+      await refreshBots(true);
     }
     if (action === 'delete') {
-      if (!window.confirm('تحذف البوت «' + (bot.displayName || bot.username) + '» من اللوحة؟ البوت نفسه على ديسكورد مش هيتأثر.')) return;
+      const name = bot ? (bot.displayName || bot.username) : '';
+      if (!window.confirm(t('confirm.delete', { name }))) return;
       try {
         await api('/bots/' + encodeURIComponent(botId), { method: 'DELETE' });
-        toast('البوت اتحذف', 'ok');
+        toast(t('toast.deleted'), 'ok');
         await refreshBots(true);
-        goPage('bots');
-      } catch (err) {
-        if (!err.unauthorized) toast(err.message, 'err');
-      }
+        if (!quiet) goPage('bots');
+      } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
       return;
     }
     try {
       await api('/bots/' + encodeURIComponent(botId) + '/' + action, { method: 'POST' });
       await refreshBots(true);
       const fresh = state.bots.find((b) => b.id === botId);
-      const runtime = (fresh && fresh.runtime) || {};
-      if (runtime.status === 'error') toast(runtime.error || 'البوت مش شغال', 'err');
-      else toast(action === 'stop' ? 'البوت اتوقف' : 'البوت شغال', 'ok');
-    } catch (err) {
-      if (!err.unauthorized) toast(err.message, 'err');
-    }
+      const rt = (fresh && fresh.runtime) || {};
+      if (rt.status === 'error') toast(rt.error || '', 'err');
+      else toast(t(action === 'stop' ? 'toast.stopped' : action === 'restart' ? 'toast.restarted' : 'toast.started'), 'ok');
+    } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
   }
 
   async function addBot() {
@@ -293,31 +432,26 @@
     const token = input.value.trim();
     el('addError').textContent = '';
     el('addedCard').hidden = true;
-    if (!token) {
-      el('addError').textContent = 'اكتب توكن البوت الأول';
-      return;
-    }
+    if (!token) { el('addError').textContent = t('add.empty'); return; }
     button.disabled = true;
-    button.textContent = 'بيضيف ويشغّل…';
+    button.textContent = t('add.busy');
     try {
       const data = await api('/bots', { method: 'POST', body: { token } });
       const bot = data.bot;
       input.value = '';
-      el('addedCard').innerHTML = avatarHtml(bot) +
-        '<div class="bot-meta"><strong>' + esc(bot.displayName || bot.username) + '</strong>' +
-        '<small>@' + esc(bot.username) + ' · ' + esc(STATUS_LABEL[(bot.runtime && bot.runtime.status) || 'stopped'] || '') + '</small></div>';
+      el('addedCard').innerHTML = avatarHtml(bot) + '<div class="bot-meta"><strong>' + esc(bot.displayName || bot.username) + '</strong><small>@' + esc(bot.username) + ' · ' + esc(statusLabel(bot.runtime && bot.runtime.status)) + '</small></div>';
       el('addedCard').hidden = false;
       state.selectedId = bot.id;
       await refreshBots(true);
-      const runtime = (bot.runtime || {});
-      if (runtime.status === 'error') toast(runtime.error || 'البوت اتضاف بس مش شغال', 'err');
-      else toast('البوت اتضاف وشغال ✅', 'ok');
+      const rt = bot.runtime || {};
+      if (rt.status === 'error') toast(rt.error || t('add.addedNotRunning'), 'err');
+      else toast(t('add.ok'), 'ok');
       setTimeout(() => goPage('bots'), 1400);
     } catch (err) {
       if (!err.unauthorized) el('addError').textContent = err.message;
     } finally {
       button.disabled = false;
-      button.textContent = 'إضافة البوت';
+      button.textContent = t('add.btn');
     }
   }
 
@@ -328,102 +462,89 @@
       try {
         await api('/login', { method: 'POST', body: { password: el('passwordInput').value } });
         showApp();
-        await refreshBots(true);
-        goPage('bots');
-        startPolling();
-      } catch (err) {
-        el('loginError').textContent = err.message;
-      }
+        await enterApp();
+      } catch (err) { el('loginError').textContent = err.message; }
     });
 
     el('logoutBtn').addEventListener('click', async () => {
-      try { await api('/logout', { method: 'POST' }); } catch (err) { /* ignore */ }
+      try { await api('/staff/lock', { method: 'POST' }); await api('/logout', { method: 'POST' }); } catch (err) { /* ignore */ }
       if (state.pollTimer) clearInterval(state.pollTimer);
+      state.staff = { gate: false, admin: false, visits: false }; state.revealed = {};
+      updateStaffNav();
       showLogin();
     });
 
-    document.querySelectorAll('.nav-item').forEach((item) => {
-      item.addEventListener('click', () => goPage(item.dataset.page));
-    });
-
-    document.querySelectorAll('[data-goto]').forEach((button) => {
-      button.addEventListener('click', () => goPage(button.dataset.goto));
-    });
+    document.querySelectorAll('.nav-item').forEach((item) => { item.addEventListener('click', () => goPage(item.dataset.page)); });
+    document.querySelectorAll('[data-goto]').forEach((b) => { b.addEventListener('click', () => goPage(b.dataset.goto)); });
 
     el('botGrid').addEventListener('click', (event) => {
       const button = event.target.closest('button[data-act]');
-      if (!button) return;
-      handleBotAction(button.dataset.act, button.dataset.id);
+      if (button) handleBotAction(button.dataset.act, button.dataset.id);
     });
+    el('adminList').addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-adm]');
+      if (button) adminAction(button.dataset.adm, button.dataset.id);
+    });
+    el('catalogList').addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-cmd]');
+      if (button) toggleCommand(button.dataset.id, button.dataset.cmd === 'add');
+    });
+    el('inviteLink').addEventListener('focus', (event) => event.target.select());
 
     el('botSelect').addEventListener('change', (event) => {
       state.selectedId = event.target.value || null;
-      if (state.page === 'config') renderConfig();
+      state.syncNote = '';
+      renderCurrent();
     });
 
     el('toggleToken').addEventListener('click', () => {
       const input = el('tokenInput');
       input.type = input.type === 'password' ? 'text' : 'password';
     });
-
     el('addBotBtn').addEventListener('click', addBot);
-    el('tokenInput').addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') addBot();
-    });
+    el('tokenInput').addEventListener('keydown', (event) => { if (event.key === 'Enter') addBot(); });
 
-    el('saveCmdBtn').addEventListener('click', () => {
-      const trigger = el('cmdTrigger').value.trim();
-      const response = el('cmdResponse').value.trim();
-      const match = el('cmdMatch').value;
-      el('cmdError').textContent = '';
-      if (!trigger) { el('cmdError').textContent = 'اكتب كلمة التشغيل'; return; }
-      if (!response) { el('cmdError').textContent = 'اكتب رد البوت'; return; }
-      let next;
-      if (state.editingId) {
-        next = currentCommands.map((cmd) => cmd.id === state.editingId
-          ? Object.assign({}, cmd, { trigger, response, match })
-          : cmd);
-      } else {
-        next = currentCommands.concat([{ trigger, response, match, enabled: true }]);
-      }
-      saveCommands(next, state.editingId ? 'الأمر اتعدّل' : 'الأمر اتضاف').then(() => resetCommandForm());
-    });
-
-    el('cancelEditBtn').addEventListener('click', resetCommandForm);
-
-    el('cmdList').addEventListener('click', (event) => {
-      const button = event.target.closest('button[data-cmd]');
-      if (!button) return;
-      const command = currentCommands.find((c) => c.id === button.dataset.id);
-      if (!command) return;
-      const action = button.dataset.cmd;
-      if (action === 'delete') {
-        saveCommands(currentCommands.filter((c) => c.id !== command.id), 'الأمر اتحذف');
-        return;
-      }
-      if (action === 'toggle') {
-        saveCommands(currentCommands.map((c) => c.id === command.id ? Object.assign({}, c, { enabled: c.enabled === false }) : c), 'تم');
-        return;
-      }
-      if (action === 'edit') {
-        state.editingId = command.id;
-        el('cmdTrigger').value = command.trigger;
-        el('cmdResponse').value = command.response;
-        el('cmdMatch').value = command.match || 'exact';
-        el('saveCmdBtn').textContent = 'حفظ التعديل';
-        el('cancelEditBtn').hidden = false;
-        el('cmdTrigger').focus();
-      }
-    });
-
-    ['configStart', 'configStop', 'configRestart'].forEach((id) => {
+    ['stStart', 'stStop', 'stRestart'].forEach((id) => {
       el(id).addEventListener('click', () => {
         const bot = selectedBot();
-        if (!bot) return;
-        const action = id === 'configStart' ? 'start' : id === 'configStop' ? 'stop' : 'restart';
-        handleBotAction(action, bot.id);
+        if (bot) handleBotAction(id === 'stStart' ? 'start' : id === 'stStop' ? 'stop' : 'restart', bot.id);
       });
     });
+
+    // staff
+    el('staffGateBtn').addEventListener('click', async () => {
+      if (state.staff.gate) { toast(t('nav.siteAdmin') + ' / ' + t('nav.siteVisits'), 'ok'); return; }
+      await unlockTier('gate');
+    });
+    el('pwCancel').addEventListener('click', () => closePw(false));
+    el('pwModal').addEventListener('click', (event) => { if (event.target === el('pwModal')) closePw(false); });
+    el('pwForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!pwResolve) return;
+      const tier = pwResolve.tier;
+      try {
+        await api('/staff/unlock', { method: 'POST', body: { tier, password: el('pwInput').value } });
+        await refreshStaffState();
+        closePw(true);
+        if (tier === 'gate') {
+          toast(t('nav.siteAdmin') + ' ✓', 'ok');
+        }
+      } catch (err) { el('pwError').textContent = err.message; }
+    });
+    el('visitsRefresh').addEventListener('click', renderVisits);
+
+    document.addEventListener('langchange', () => {
+      renderPicker();
+      renderCurrent();
+      refreshBots(true);
+    });
+  }
+
+  async function enterApp() {
+    await refreshStaffState();
+    await refreshBots(true);
+    await goPage('bots');
+    startPolling();
   }
 
   async function boot() {
@@ -431,9 +552,7 @@
     try {
       await api('/session');
       showApp();
-      await refreshBots(true);
-      goPage('bots');
-      startPolling();
+      await enterApp();
     } catch (err) {
       if (!err.unauthorized) showLogin();
     }

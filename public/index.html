@@ -13,14 +13,15 @@
   <div class="login-screen" id="loginScreen">
     <form class="login-card" id="loginForm">
       <div class="logo-badge">◈</div>
-      <h1>لوحة بوتات ديسكورد</h1>
-      <p class="muted">ادخل كلمة سر اللوحة عشان تكمل.</p>
+      <h1 data-i18n="app.title">لوحة بوتات ديسكورد</h1>
+      <p class="muted" data-i18n="login.hint">ادخل كلمة سر اللوحة عشان تكمل.</p>
       <label class="field">
-        <span>كلمة السر</span>
+        <span data-i18n="login.password">كلمة السر</span>
         <input type="password" id="passwordInput" autocomplete="current-password" required />
       </label>
-      <button class="btn primary full" type="submit">دخول</button>
+      <button class="btn primary full" type="submit" data-i18n="login.submit">دخول</button>
       <p class="form-error" id="loginError"></p>
+      <div class="lang-switch" data-lang-switch></div>
     </form>
   </div>
 
@@ -29,129 +30,200 @@
       <div class="brand">
         <div class="logo-badge small">◈</div>
         <div class="brand-text">
-          <strong>بوتاتي</strong>
-          <small>لوحة تحكم ديسكورد</small>
+          <strong data-i18n="brand.name">بوتاتي</strong>
+          <small data-i18n="brand.sub">لوحة تحكم ديسكورد</small>
         </div>
       </div>
+
+      <div class="staff-nav" id="staffNav" hidden>
+        <button class="nav-item staff" data-page="staff-admin"><span class="ico">🛡</span> <span data-i18n="nav.siteAdmin">إدارة الموقع</span></button>
+        <button class="nav-item staff" data-page="staff-visits"><span class="ico">👁</span> <span data-i18n="nav.siteVisits">زيارات الموقع</span></button>
+      </div>
+
       <nav class="nav">
-        <button class="nav-item" data-page="bots"><span class="ico">▦</span> قائمة بوتاتي</button>
-        <button class="nav-item" data-page="add"><span class="ico">＋</span> إضافة بوت</button>
-        <button class="nav-item" data-page="config"><span class="ico">⚙</span> ضبط البوت</button>
+        <button class="nav-item" data-page="bots"><span class="ico">▦</span> <span data-i18n="nav.bots">قائمة بوتاتي</span></button>
+        <button class="nav-item" data-page="add"><span class="ico">＋</span> <span data-i18n="nav.add">إضافة بوت</span></button>
+        <button class="nav-item" data-page="commands"><span class="ico">⚙</span> <span data-i18n="nav.commands">إضافة أوامر للبوت</span></button>
+        <button class="nav-item" data-page="status"><span class="ico">◉</span> <span data-i18n="nav.status">حالة البوت</span></button>
+        <button class="nav-item" data-page="devs"><span class="ico">⌘</span> <span data-i18n="nav.devs">المطورين</span></button>
+        <button class="nav-item" data-page="about"><span class="ico">ⓘ</span> <span data-i18n="nav.about">حول الموقع</span></button>
       </nav>
+
       <div class="sidebar-foot">
-        <div class="server-state"><span class="dot" id="serverDot"></span><span id="serverState">بيتحقق…</span></div>
-        <button class="btn ghost small" id="logoutBtn" type="button">خروج</button>
+        <div class="server-state"><span class="dot" id="serverDot"></span><span id="serverState">…</span></div>
+        <button class="staff-link" id="staffGateBtn" type="button" data-i18n="nav.staffOnly">للإدارة فقط</button>
+        <div class="lang-switch" data-lang-switch></div>
+        <button class="btn ghost small" id="logoutBtn" type="button" data-i18n="nav.logout">خروج</button>
       </div>
     </aside>
 
     <main class="main">
       <header class="topbar">
-        <h2 id="pageTitle">قائمة بوتاتي</h2>
+        <h2 id="pageTitle"></h2>
         <div class="bot-picker">
-          <label for="botSelect">البوت</label>
+          <label for="botSelect" data-i18n="picker.label">البوت</label>
           <select id="botSelect"></select>
         </div>
       </header>
 
+      <!-- قائمة البوتات -->
       <section class="page" id="page-bots">
+        <div class="stats-banner" id="statsBanner">
+          <div class="banner-glow"></div>
+          <div class="stat-tiles">
+            <div class="stat-tile total"><span class="stat-num" id="statTotal">0</span><span class="stat-label" data-i18n="stats.total">إجمالي البوتات</span></div>
+            <div class="stat-tile online"><span class="stat-num" id="statOnline">0</span><span class="stat-label" data-i18n="stats.online">البوتات الأونلاين</span></div>
+            <div class="stat-tile offline"><span class="stat-num" id="statOffline">0</span><span class="stat-label" data-i18n="stats.offline">البوتات الأوفلاين</span></div>
+            <div class="stat-tile problem"><span class="stat-num" id="statProblem">0</span><span class="stat-label" data-i18n="stats.problem">بوتات فيها مشكلة</span></div>
+          </div>
+          <div class="ticker"><div class="ticker-track" id="tickerTrack"></div></div>
+        </div>
+
         <div class="page-head">
           <div>
-            <h3>البوتات المضافة</h3>
-            <p class="muted">أي بوت بتضيفه بيشتغل على السيرفر على طول، ويفضل شغال بعد ما تقفل الصفحة.</p>
+            <h3 data-i18n="bots.heading">البوتات المضافة</h3>
+            <p class="muted" data-i18n="bots.sub">أي بوت بتضيفه بيشتغل على السيرفر على طول، ويفضل شغال بعد ما تقفل الصفحة.</p>
           </div>
-          <button class="btn primary" data-goto="add" type="button">＋ إضافة بوت</button>
+          <button class="btn primary" data-goto="add" type="button" data-i18n="bots.addBtn">＋ إضافة بوت</button>
         </div>
         <div class="bot-grid" id="botGrid"></div>
         <div class="empty" id="botsEmpty" hidden>
           <div class="empty-ico">🤖</div>
-          <h4>لسه مفيش بوتات</h4>
-          <p class="muted">ضيف أول بوت بالتوكن بتاعه، وهتلاقيه شغال في ثواني.</p>
-          <button class="btn primary" data-goto="add" type="button">إضافة بوت</button>
+          <h4 data-i18n="bots.emptyTitle">لسه مفيش بوتات</h4>
+          <p class="muted" data-i18n="bots.emptySub">ضيف أول بوت بالتوكن بتاعه، وهتلاقيه شغال في ثواني.</p>
+          <button class="btn primary" data-goto="add" type="button" data-i18n="bots.addShort">إضافة بوت</button>
         </div>
       </section>
 
+      <!-- إضافة بوت -->
       <section class="page" id="page-add" hidden>
         <div class="card narrow">
-          <h3>إضافة بوت جديد</h3>
-          <p class="muted">هات التوكن من Discord Developer Portal ← تطبيقك ← Bot ← Reset Token.</p>
+          <h3 data-i18n="add.heading">إضافة بوت جديد</h3>
+          <p class="muted" data-i18n="add.sub">هات التوكن من Discord Developer Portal ← تطبيقك ← Bot ← Reset Token.</p>
           <label class="field">
-            <span>توكن البوت</span>
+            <span data-i18n="add.token">توكن البوت</span>
             <div class="input-row">
               <input type="password" id="tokenInput" placeholder="MTIzNDU2Nzg5MDEyMzQ1Njc4..." autocomplete="off" spellcheck="false" dir="ltr" />
-              <button class="btn ghost icon" id="toggleToken" type="button" title="إظهار / إخفاء">👁</button>
+              <button class="btn ghost icon" id="toggleToken" type="button">👁</button>
             </div>
           </label>
-          <button class="btn primary" id="addBotBtn" type="button">إضافة البوت</button>
+          <button class="btn primary" id="addBotBtn" type="button" data-i18n="add.btn">إضافة البوت</button>
           <p class="form-error" id="addError"></p>
-          <div class="hint">
-            <strong>مهم:</strong> عشان البوت يقرا الرسايل ويرد، فعّل
-            <span dir="ltr">Message Content Intent</span> من صفحة Bot في الديفيلوبر بورتال. اللوحة هتنبهك لو مش مفعّل.
-          </div>
+          <div class="hint" data-i18n-html="add.hint"></div>
           <div class="added-card" id="addedCard" hidden></div>
         </div>
       </section>
 
-      <section class="page" id="page-config" hidden>
-        <div class="card" id="configEmpty">
-          <p class="muted">ضيف بوت الأول من «إضافة بوت» عشان تضبط أوامره.</p>
+      <!-- إضافة أوامر للبوت -->
+      <section class="page" id="page-commands" hidden>
+        <div class="card" id="cmdEmptyBots">
+          <p class="muted" data-i18n="commands.noBot">ضيف بوت الأول من «إضافة بوت» عشان تضيف له أوامر.</p>
         </div>
-        <div id="configBody" hidden>
+        <div id="cmdBody" hidden>
           <div class="card">
             <div class="config-head">
-              <div class="bot-mini" id="configBotMini"></div>
-              <div class="config-actions">
-                <button class="btn ghost small" id="configRestart" type="button">إعادة تشغيل</button>
-                <button class="btn ghost small" id="configStart" type="button">تشغيل</button>
-                <button class="btn ghost small" id="configStop" type="button">إيقاف</button>
-              </div>
+              <div class="bot-mini" id="cmdBotMini"></div>
+              <span class="chip" id="cmdEnabledCount"></span>
             </div>
-            <div class="status-line" id="configStatus"></div>
+            <p class="muted small" data-i18n="commands.intro">اختار أمر من القوائم تحت وهيتضاف للبوت فعليًا كأمر سلاش (/). تقدر تشيله في أي وقت.</p>
+            <div class="invite-box">
+              <span class="muted small" data-i18n="commands.inviteLabel">لو الأوامر مش بتظهر في السيرفر، ادخل من اللينك ده وأضف البوت تاني (فيه صلاحية الأوامر):</span>
+              <input id="inviteLink" readonly dir="ltr" />
+            </div>
+            <div class="status-line" id="cmdSyncNote"></div>
           </div>
+          <div id="catalogList"></div>
+        </div>
+      </section>
 
+      <!-- حالة البوت -->
+      <section class="page" id="page-status" hidden>
+        <div class="card" id="statusEmptyBots">
+          <p class="muted" data-i18n="commands.noBotStatus">ضيف بوت الأول من «إضافة بوت» عشان تشوف حالته.</p>
+        </div>
+        <div id="statusBody" hidden>
           <div class="card">
-            <h3>إضافة أمر</h3>
-            <div class="grid-2">
-              <label class="field">
-                <span>كلمة التشغيل</span>
-                <input id="cmdTrigger" placeholder="مثال: !سلام" />
-              </label>
-              <label class="field">
-                <span>نوع المطابقة</span>
-                <select id="cmdMatch">
-                  <option value="exact">الرسالة كلها = الكلمة</option>
-                  <option value="starts">الرسالة تبدأ بالكلمة</option>
-                  <option value="contains">الرسالة فيها الكلمة</option>
-                </select>
-              </label>
+            <div class="config-head">
+              <div class="bot-mini" id="statusBotMini"></div>
+              <div id="statusPill"></div>
             </div>
-            <label class="field">
-              <span>رد البوت</span>
-              <textarea id="cmdResponse" rows="3" placeholder="أهلاً {user} 👋"></textarea>
-            </label>
-            <p class="muted small">تقدر تستخدم {user} و {username} و {server} و {channel} جوه الرد.</p>
+            <div class="status-grid">
+              <div class="status-box"><span class="status-k" data-i18n="status.onlineSince">أونلاين من</span><strong id="stOnlineSince">—</strong></div>
+              <div class="status-box"><span class="status-k" data-i18n="status.uptime">مدة التشغيل</span><strong id="stUptime">—</strong></div>
+              <div class="status-box"><span class="status-k" data-i18n="status.ping">البينج</span><strong id="stPing">—</strong></div>
+              <div class="status-box"><span class="status-k" data-i18n="status.guilds">السيرفرات</span><strong id="stGuilds">—</strong></div>
+              <div class="status-box"><span class="status-k" data-i18n="status.tag">اسم البوت</span><strong id="stTag" dir="ltr">—</strong></div>
+              <div class="status-box"><span class="status-k" data-i18n="status.commands">الأوامر المفعّلة</span><strong id="stCommands">—</strong></div>
+            </div>
+            <div class="bot-error" id="stError" hidden></div>
             <div class="row-actions">
-              <button class="btn primary" id="saveCmdBtn" type="button">حفظ الأمر</button>
-              <button class="btn ghost" id="cancelEditBtn" type="button" hidden>إلغاء التعديل</button>
+              <button class="btn primary" id="stStart" type="button" data-i18n="act.start">تشغيل</button>
+              <button class="btn ghost" id="stRestart" type="button" data-i18n="act.restart">إعادة تشغيل</button>
+              <button class="btn danger" id="stStop" type="button" data-i18n="act.stop">إيقاف</button>
             </div>
-            <p class="form-error" id="cmdError"></p>
           </div>
+        </div>
+      </section>
 
-          <div class="card">
-            <div class="page-head tight">
-              <h3>أوامر البوت</h3>
-              <span class="chip" id="cmdCount">0 أمر</span>
-            </div>
-            <div id="cmdList" class="cmd-list"></div>
-            <div class="empty small" id="cmdEmpty" hidden>
-              <p class="muted">مفيش أوامر لسه. ضيف أمر من فوق وجربه في السيرفر.</p>
-            </div>
+      <!-- المطورين -->
+      <section class="page" id="page-devs" hidden>
+        <div class="card narrow devs-card">
+          <h3 data-i18n="devs.title">المطورين</h3>
+          <div class="devs-id" dir="ltr">101.101.90 _20t.</div>
+        </div>
+      </section>
+
+      <!-- حول الموقع -->
+      <section class="page" id="page-about" hidden>
+        <div class="card about" id="aboutBody"></div>
+      </section>
+
+      <!-- إدارة الموقع -->
+      <section class="page" id="page-staff-admin" hidden>
+        <div class="page-head">
+          <div>
+            <h3 data-i18n="staff.adminHeading">كل البوتات في الموقع</h3>
+            <p class="muted" data-i18n="staff.adminSub">تحكم كامل في كل بوت مضاف.</p>
           </div>
+        </div>
+        <div class="admin-list" id="adminList"></div>
+        <div class="empty small" id="adminEmpty" hidden><p class="muted" data-i18n="staff.noBots">مفيش بوتات.</p></div>
+      </section>
+
+      <!-- زيارات الموقع -->
+      <section class="page" id="page-staff-visits" hidden>
+        <div class="page-head">
+          <div>
+            <h3 data-i18n="staff.visitsHeading">زيارات الموقع</h3>
+            <p class="muted" id="visitsTotal"></p>
+          </div>
+          <button class="btn ghost small" id="visitsRefresh" type="button" data-i18n="staff.refresh">تحديث</button>
+        </div>
+        <div class="card table-card">
+          <table class="visits-table">
+            <thead><tr><th data-i18n="staff.colNum">#</th><th data-i18n="staff.colTime">وقت الدخول</th><th data-i18n="staff.colIp">العنوان (IP)</th><th data-i18n="staff.colDevice">الجهاز</th></tr></thead>
+            <tbody id="visitsBody"></tbody>
+          </table>
         </div>
       </section>
     </main>
   </div>
 
+  <div class="modal" id="pwModal" hidden>
+    <form class="modal-card" id="pwForm">
+      <h3 id="pwTitle"></h3>
+      <p class="muted small" id="pwHint"></p>
+      <input type="password" id="pwInput" autocomplete="off" required />
+      <p class="form-error" id="pwError"></p>
+      <div class="row-actions">
+        <button class="btn primary" type="submit" data-i18n="staff.open">فتح</button>
+        <button class="btn ghost" type="button" id="pwCancel" data-i18n="staff.cancel">إلغاء</button>
+      </div>
+    </form>
+  </div>
+
   <div class="toast" id="toast" hidden></div>
+  <script src="/i18n.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
