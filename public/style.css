@@ -550,3 +550,11 @@ textarea { resize: vertical; line-height: 1.6; }
 
 .modal { position: fixed; inset: 0; z-index: 50; background: rgba(4, 6, 12, .72); display: flex; align-items: center; justify-content: center; padding: 20px; backdrop-filter: blur(4px); }
 .modal-card { width: 100%; max-width: 380px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; display: flex; flex-direction: column; gap: 12px; }
+
+.cmd-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.cmd-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+.cmd-line:last-child { border-bottom: 0; }
+.cmd-line-main { min-width: 0; flex: 1; }
+.cmd-bullet { color: #8e99ff; font-weight: 700; }
+.cmd-line .cmd-trigger { display: inline; }
+.cmd-line.on .cmd-trigger { color: #7ee2b8; }

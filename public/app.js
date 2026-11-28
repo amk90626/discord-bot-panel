@@ -175,7 +175,7 @@
 
   // ---------- commands page ----------
   function inviteUrl(bot) {
-    return 'https://discord.com/oauth2/authorize?client_id=' + encodeURIComponent(bot.id) + '&scope=bot%20applications.commands&permissions=1099511627782';
+    return 'https://discord.com/oauth2/authorize?client_id=' + encodeURIComponent(bot.id) + '&scope=bot%20applications.commands&permissions=1099511655446';
   }
   async function renderCommands() {
     const bot = selectedBot();
@@ -196,14 +196,14 @@
         const on = enabled.has(cmd.id);
         const opts = (cmd.options || []).map((o) =>
           '<code>' + esc(o.name) + '</code> <small>(' + esc(o.required ? t('commands.required') : t('commands.optional')) + ')</small>').join(' · ');
-        return '<div class="cmd-card' + (on ? ' on' : '') + '">' +
-          '<div class="cmd-card-main"><div class="cmd-trigger" dir="ltr">' + esc(cmd.slash) + '</div>' +
-          '<div class="cmd-desc">' + esc(cmd.description[lang] || cmd.description.ar) + '</div>' +
+        return '<li class="cmd-line' + (on ? ' on' : '') + '">' +
+          '<div class="cmd-line-main"><span class="cmd-bullet">°</span> <span class="cmd-trigger" dir="ltr">' + esc(cmd.slash) + '</span>' +
+          '<span class="cmd-desc muted"> - ' + esc(cmd.description[lang] || cmd.description.ar) + '</span>' +
           (opts ? '<div class="cmd-opts muted small">' + esc(t('commands.params')) + ' ' + opts + '</div>' : '') + '</div>' +
           '<div class="cmd-card-act">' + (on ? '<span class="chip ok">' + esc(t('commands.enabled')) + '</span>' : '') +
-          '<button class="btn ' + (on ? 'danger' : 'primary') + ' small" data-cmd="' + (on ? 'remove' : 'add') + '" data-id="' + esc(cmd.id) + '">' + esc(on ? t('commands.remove') : t('commands.add')) + '</button></div></div>';
+          '<button class="btn ' + (on ? 'danger' : 'primary') + ' small" data-cmd="' + (on ? 'remove' : 'add') + '" data-id="' + esc(cmd.id) + '">' + esc(on ? t('commands.remove') : t('commands.add')) + '</button></div></li>';
       }).join('');
-      return '<div class="card cat"><h3>' + esc(cat.name[lang] || cat.name.ar) + '</h3><div class="cmd-grid">' + cards + '</div></div>';
+      return '<div class="card cat"><h3>' + esc(cat.name[lang] || cat.name.ar) + '</h3><ul class="cmd-lines">' + cards + '</ul></div>';
     }).join('');
   }
 
