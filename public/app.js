@@ -10,7 +10,7 @@
   const el = (id) => document.getElementById(id);
   const PAGE_TITLES = {
     bots: 'nav.bots', add: 'nav.add', commands: 'nav.commands', status: 'nav.status',
-    devs: 'nav.devs', filter: 'nav.filter', autoreplies: 'nav.autoreplies', about: 'nav.about', 'staff-admin': 'nav.siteAdmin', 'staff-visits': 'nav.siteVisits', 'staff-accounts': 'nav.siteAccounts', 'staff-perms': 'nav.sitePerms', welcome: 'nav.welcome', replies: 'nav.replies', settings: 'nav.settings'
+    devs: 'nav.devs', filter: 'nav.filter', autoreplies: 'nav.autoreplies', about: 'nav.about', 'staff-admin': 'nav.siteAdmin', 'staff-visits': 'nav.siteVisits', 'staff-accounts': 'nav.siteAccounts', 'staff-perms': 'nav.sitePerms', welcome: 'nav.welcome', replies: 'nav.replies', settings: 'nav.settings', radio: 'nav.radio'
   };
 
   function esc(value) {
@@ -486,6 +486,7 @@
     if (state.page === 'welcome') renderWelcome();
     if (state.page === 'replies') renderReplies();
     if (state.page === 'settings') renderSettings();
+    if (state.page === 'radio') renderRadio();
     if (state.page === 'staff-admin') renderAdmin();
     if (state.page === 'staff-visits') renderVisits();
     if (state.page === 'staff-accounts') renderAccounts();
@@ -906,6 +907,7 @@
 
     el('logoutBtn').addEventListener('click', async () => {
       try { await api('/staff/lock', { method: 'POST' }); await api('/logout', { method: 'POST' }); } catch (err) { /* ignore */ }
+      STATIONS.forEach((x) => radioStop(x.id));
       if (state.pollTimer) clearInterval(state.pollTimer);
       state.staff = { owner: false, sections: {} }; state.revealed = {}; state.acct = { emails: {}, temps: {} };
       updateStaffNav();
@@ -1191,6 +1193,59 @@
       (al.length ? al.slice(0, 10).map(alertHtml).join('') : '<p class="muted small">' + esc(L('مفيش تنبيهات.', 'No alerts.')) + '</p>') +
       '<details class="watch-log"><summary>' + esc(L('سجل نشاط البوت', 'Bot activity log')) + ' (' + ev.length + ')</summary>' +
       (ev.length ? ev.map(eventHtml).join('') : '<p class="muted small">' + esc(L('مفيش نشاط متسجل لسه.', 'No activity recorded yet.')) + '</p>') + '</details></div>';
+  }
+
+  // --- الراديو (بث إذاعي عام: إذاعة القرآن الكريم من القاهرة + ميجا إف إم)
+  const STATIONS = [
+    { id: 'quran', ar: 'إذاعة القرآن الكريم من القاهرة', en: 'Holy Quran Radio (Cairo)', descAr: 'قرآن كريم على مدار الساعة', descEn: 'Quran recitation 24/7', url: 'https://stream.radiojar.com/8s5u5tpdtwzuv', ico: '📖' },
+    { id: 'songs', ar: 'ميجا إف إم 92.7', en: 'Mega FM 92.7', descAr: 'أغاني عربي ومصري', descEn: 'Arabic & Egyptian songs', url: 'https://megafm927.radioca.st/stream', ico: '🎵' }
+  ];
+  const radio = { audio: {}, playing: null, vol: 0.8, err: {} };
+  try { const v = parseFloat(localStorage.getItem('bp_radio_vol')); if (v >= 0 && v <= 1) radio.vol = v; } catch (e) { /* ignore */ }
+  function radioAudio(st) {
+    if (!radio.audio[st.id]) {
+      const a = new Audio(); a.preload = 'none'; a.volume = radio.vol;
+      a.addEventListener('playing', () => { radio.err[st.id] = ''; radioPaint(); });
+      a.addEventListener('waiting', radioPaint);
+      a.addEventListener('pause', radioPaint);
+      a.addEventListener('error', () => { radio.err[st.id] = L('مقدرتش أشغّل البث دلوقتي. جرّب تاني.', 'Could not play the stream right now. Try again.'); if (radio.playing === st.id) radio.playing = null; radioPaint(); });
+      radio.audio[st.id] = a;
+    }
+    return radio.audio[st.id];
+  }
+  function radioStop(id) { const a = radio.audio[id]; if (a) { a.pause(); a.removeAttribute('src'); a.load(); } if (radio.playing === id) radio.playing = null; }
+  function radioToggle(id) {
+    const st = STATIONS.find((x) => x.id === id); if (!st) return;
+    if (radio.playing === id) { radioStop(id); radioPaint(); return; }
+    STATIONS.forEach((x) => { if (x.id !== id) radioStop(x.id); });
+    const a = radioAudio(st); radio.err[id] = '';
+    a.src = st.url; a.volume = radio.vol; radio.playing = id;
+    const pr = a.play(); if (pr && pr.catch) pr.catch(() => { radio.err[id] = L('المتصفح منع التشغيل. اضغط تشغيل تاني.', 'The browser blocked playback. Press play again.'); radio.playing = null; radioPaint(); });
+    radioPaint();
+  }
+  function radioPaint() {
+    STATIONS.forEach((st) => {
+      const b = document.querySelector('[data-radio-btn="' + st.id + '"]'); if (!b) return;
+      const on = radio.playing === st.id; const a = radio.audio[st.id];
+      b.textContent = on ? '⏸ ' + L('إيقاف', 'Pause') : '▶ ' + L('تشغيل', 'Play');
+      const stt = document.querySelector('[data-radio-state="' + st.id + '"]');
+      if (stt) stt.textContent = radio.err[st.id] || (on ? (a && !a.paused && a.readyState >= 3 ? L('شغّال دلوقتي', 'Now playing') : L('بيتحمّل...', 'Loading...')) : L('واقف', 'Stopped'));
+      const card = document.querySelector('[data-radio-card="' + st.id + '"]'); if (card) card.classList.toggle('on', on);
+    });
+  }
+  function renderRadio() {
+    setPageHtml('radio', '<div class="card"><p class="muted">' + esc(L('بث إذاعي مباشر من الإنترنت. الصوت بيكمّل حتى لو انتقلت لصفحة تانية في الموقع.', 'Live internet radio. Audio keeps playing while you browse other pages of the site.')) + '</p></div>' +
+      STATIONS.map((st) => '<div class="card radio-card" data-radio-card="' + st.id + '"><div class="radio-head"><span class="radio-ico">' + st.ico + '</span><div><strong>' + esc(L(st.ar, st.en)) + '</strong><small class="muted">' + esc(L(st.descAr, st.descEn)) + '</small></div></div>' +
+        '<div class="radio-ctl"><button class="btn primary" type="button" data-radio-btn="' + st.id + '"></button>' +
+        '<label class="radio-vol"><span>🔊</span><input type="range" min="0" max="100" value="' + Math.round(radio.vol * 100) + '" data-radio-vol aria-label="' + esc(L('مستوى الصوت', 'Volume')) + '" /></label></div>' +
+        '<small class="muted" data-radio-state="' + st.id + '"></small></div>').join(''));
+    document.querySelectorAll('[data-radio-btn]').forEach((b) => b.addEventListener('click', () => radioToggle(b.dataset.radioBtn)));
+    document.querySelectorAll('[data-radio-vol]').forEach((r) => r.addEventListener('input', () => {
+      radio.vol = r.value / 100; try { localStorage.setItem('bp_radio_vol', String(radio.vol)); } catch (e) { /* ignore */ }
+      Object.values(radio.audio).forEach((a) => { a.volume = radio.vol; });
+      document.querySelectorAll('[data-radio-vol]').forEach((o) => { o.value = r.value; });
+    }));
+    radioPaint();
   }
 
   function bindExtras() {
