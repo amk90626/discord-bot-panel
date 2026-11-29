@@ -721,3 +721,12 @@ textarea { resize: vertical; line-height: 1.6; }
 .radio-vol { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 140px; }
 .radio-vol input { flex: 1; accent-color: #7c6cff; }
 .radio-ctl .btn.muted { color: var(--muted); }
+
+.cat-fold { padding: 0; }
+.cat-fold > summary { cursor: pointer; padding: 14px 16px; font-weight: 700; font-size: 1.05rem; list-style: none; display: flex; align-items: center; gap: 10px; }
+.cat-fold > summary::-webkit-details-marker { display: none; }
+.cat-fold > summary::after { content: '▾'; margin-inline-start: auto; opacity: .6; transition: transform .2s; }
+.cat-fold[open] > summary::after { transform: rotate(180deg); }
+.cat-fold > .cmd-lines, .cat-fold > p { padding: 0 16px 14px; }
+#addLang label { margin-inline-end: 14px; cursor: pointer; }
+#addLang input { width:auto; display:inline-block; margin:0 6px; } #addLang label { display:inline-flex; align-items:center; }

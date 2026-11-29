@@ -191,6 +191,7 @@
     el('inviteLink').value = inviteUrl(bot);
     el('cmdSyncNote').textContent = state.syncNote || '';
     const lang = window.I18N.lang;
+    state.openCats = state.openCats || new Set();
     el('catalogList').innerHTML = state.catalog.map((cat) => {
       const cards = cat.commands.map((cmd) => {
         const on = enabled.has(cmd.id);
@@ -203,9 +204,16 @@
           '<div class="cmd-card-act">' + (on ? '<span class="chip ok">' + esc(t('commands.enabled')) + '</span>' : '') +
           '<button class="btn ' + (on ? 'danger' : 'primary') + ' small" data-cmd="' + (on ? 'remove' : 'add') + '" data-id="' + esc(cmd.id) + '">' + esc(on ? t('commands.remove') : t('commands.add')) + '</button></div></li>';
       }).join('');
-      return '<div class="card cat"><h3>' + esc(cat.name[lang] || cat.name.ar) + '</h3><ul class="cmd-lines">' + cards + '</ul></div>';
+      const n = cat.commands.length;
+      const body = n ? '<ul class="cmd-lines">' + cards + '</ul>' : '<p class="muted" style="padding:8px 4px">' + esc(L('فاضية حالياً، قريباً إن شاء الله.', 'Empty for now, coming soon.')) + '</p>';
+      return '<details class="card cat cat-fold"' + (state.openCats && state.openCats.has(cat.id) ? ' open' : '') + ' data-cat="' + esc(cat.id) + '"><summary><span class="cat-name">' + esc(cat.name[lang] || cat.name.ar) + '</span> <span class="chip">' + n + '</span></summary>' + body + '</details>';
     }).join('');
   }
+
+  document.addEventListener('toggle', (e) => {
+    const d = e.target;
+    if (d && d.matches && d.matches('details.cat-fold')) { state.openCats = state.openCats || new Set(); if (d.open) state.openCats.add(d.dataset.cat); else state.openCats.delete(d.dataset.cat); }
+  }, true);
 
   function syncMessage(sync) {
     if (!sync) return '';
@@ -560,7 +568,7 @@
     button.disabled = true;
     button.textContent = t('add.busy');
     try {
-      const data = await api('/bots', { method: 'POST', body: { token } });
+      const data = await api('/bots', { method: 'POST', body: { token, lang: (document.querySelector('input[name=addLang]:checked') || {}).value || 'ar' } });
       const bot = data.bot;
       input.value = '';
       el('addedCard').innerHTML = avatarHtml(bot) + '<div class="bot-meta"><strong>' + esc(bot.displayName || bot.username) + '</strong><small>@' + esc(bot.username) + ' · ' + esc(statusLabel(bot.runtime && bot.runtime.status)) + '</small></div>';
@@ -1083,12 +1091,18 @@
     if (!bot) { setPageHtml('replies', noBotCard()); return; }
     let data;
     try { data = await api('/bots/' + encodeURIComponent(bot.id) + '/replies'); } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); return; }
+    const curLang = data.lang || 'ar';
     setPageHtml('replies',
+      '<div class="card"><label class="field"><span>' + esc(L('لغة ردود البوت على الأوامر', 'Bot reply language')) + '</span><select id="rpLang"><option value="ar"' + (curLang === 'ar' ? ' selected' : '') + '>عربي</option><option value="en"' + (curLang === 'en' ? ' selected' : '') + '>English</option></select></label><p class="muted small">' + esc(L('اللغة دي بتطبق على ردود البوت الافتراضية. الرد المخصص بتاعك بيفضل زي ما كتبته.', 'Applies to the bot default replies. Your custom replies stay exactly as you wrote them.')) + '</p></div>' +
       '<div class="card"><p class="muted">' + esc(L('اكتب الرد اللي عايزه لكل أمر. لو سيبت الخانة فاضية الأمر بيشتغل عادي.', 'Write a custom reply for each command. Leave empty to keep the default behavior.')) + '</p>' + VARS_HTML('cmd') + '</div>' +
       (data.commands.length ? data.commands.map((c) => '<div class="card reply-row"><strong dir="ltr">' + esc(c.slash) + '</strong> <small class="muted">' + esc(L(c.description, c.descriptionEn) || '') + '</small>' +
         '<label class="field"><span>' + esc(L('الرد المخصص:', 'Custom reply:')) + '</span><textarea rows="2" maxlength="1500" data-rid="' + esc(c.id) + '">' + esc(c.reply) + '</textarea></label></div>').join('')
         : '<div class="card"><p class="muted">' + esc(L('مفيش أوامر مضافة لسه.', 'No commands added yet.')) + '</p></div>') +
       (data.commands.length ? '<div class="ar-actions"><button class="btn primary" id="rpSave" type="button">' + esc(L('حفظ', 'Save')) + '</button></div>' : ''));
+    el('rpLang').addEventListener('change', async (ev) => {
+      try { await api('/bots/' + encodeURIComponent(bot.id) + '/lang', { method: 'PUT', body: { lang: ev.target.value } }); bot.lang = ev.target.value; toast(L('اتحفظ', 'Saved'), 'ok'); }
+      catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
+    });
     const btn = el('rpSave');
     if (btn) btn.addEventListener('click', async () => {
       const replies = {};

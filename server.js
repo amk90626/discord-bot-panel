@@ -125,6 +125,7 @@ function publicBot(bot) {
     tokenHint: bot.tokenHint || '',
     enabledCommands: Array.isArray(bot.enabledCommands) ? bot.enabledCommands : [],
     mainGuildId: bot.mainGuildId || null,
+    lang: bot.lang === 'en' ? 'en' : 'ar',
     filterCount: Array.isArray(bot.filters) ? bot.filters.length : 0,
     autoReplyCount: Array.isArray(bot.autoReplies) ? bot.autoReplies.length : 0,
     commandCount: Array.isArray(bot.enabledCommands) ? bot.enabledCommands.length : 0,
@@ -352,6 +353,7 @@ app.post('/api/bots', async (req, res) => {
   }
 
   const db = store.readDb();
+  const chosenLang = body.lang === 'en' ? 'en' : 'ar';
   let bot = db.bots.find((b) => b.id === identity.id);
   if (bot && ownerOf(bot) !== req.uid) return res.status(409).json({ error: 'البوت ده مضاف بالفعل على حساب تاني.' });
   if (bot) {
@@ -360,6 +362,7 @@ app.post('/api/bots', async (req, res) => {
     bot.username = identity.username;
     bot.globalName = identity.global_name || identity.username;
     bot.avatarUrl = avatarUrl(identity);
+    if (body.lang) bot.lang = chosenLang;
   } else {
     bot = {
       id: identity.id,
@@ -371,6 +374,7 @@ app.post('/api/bots', async (req, res) => {
       addedAt: new Date().toISOString(),
       ownerId: req.uid === 'legacy' ? undefined : req.uid,
       autoStart: true,
+      lang: chosenLang,
       enabledCommands: []
     };
     db.bots.push(bot);
@@ -613,12 +617,21 @@ app.put('/api/bots/:id/welcome', async (req, res) => {
   res.json({ ok: true, restarted });
 });
 
+app.put('/api/bots/:id/lang', (req, res) => {
+  const db = store.readDb();
+  const bot = db.bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  bot.lang = (req.body || {}).lang === 'en' ? 'en' : 'ar';
+  store.writeDb(db);
+  res.json({ ok: true, lang: bot.lang });
+});
+
 app.get('/api/bots/:id/replies', (req, res) => {
   const bot = store.readDb().bots.find((b) => b.id === req.params.id);
   if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
   const custom = bot.customReplies || {};
   const cmds = (bot.enabledCommands || []).map((id) => catalog.findCommand(id)).filter(Boolean).map((c) => ({ id: c.id, slash: '/' + c.id, description: (c.description && (c.description.ar || c.description)) || '', descriptionEn: (c.description && c.description.en) || '', reply: String(custom[c.id] || '') }));
-  res.json({ commands: cmds });
+  res.json({ commands: cmds, lang: bot.lang === 'en' ? 'en' : 'ar' });
 });
 
 app.put('/api/bots/:id/replies', (req, res) => {

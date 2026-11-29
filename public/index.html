@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
   <script>try{var th=localStorage.getItem("bp_theme");if(th)document.documentElement.setAttribute("data-theme",th)}catch(e){}</script>
-  <link rel="stylesheet" href="/style.css?v=20261129i" />
+  <link rel="stylesheet" href="/style.css?v=20261129j" />
 </head>
 <body>
   <div class="login-screen" id="loginScreen">
@@ -166,6 +166,9 @@
               <button class="btn ghost icon" id="toggleToken" type="button">👁</button>
             </div>
           </label>
+          <div class="field"><span id="addLangLbl">لغة ردود البوت على الأوامر / Bot reply language</span>
+            <div class="seg" id="addLang"><label><input type="radio" name="addLang" value="ar" checked /> <span>عربي</span></label> <label><input type="radio" name="addLang" value="en" /> <span>English</span></label></div>
+          </div>
           <button class="btn primary" id="addBotBtn" type="button" data-i18n="add.btn">إضافة البوت</button>
           <p class="form-error" id="addError"></p>
           <div class="hint" data-i18n-html="add.hint"></div>
@@ -399,7 +402,7 @@
   </div>
 
   <div class="toast" id="toast" hidden></div>
-  <script src="/i18n.js?v=20261129i"></script>
-  <script src="/app.js?v=20261129i"></script>
+  <script src="/i18n.js?v=20261129j"></script>
+  <script src="/app.js?v=20261129j"></script>
 </body>
 </html>
