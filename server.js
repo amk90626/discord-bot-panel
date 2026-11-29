@@ -9,6 +9,7 @@ const catalog = require('./lib/catalog');
 const staff = require('./lib/staff');
 const accounts = require('./lib/accounts');
 const activity = require('./lib/activity');
+const botwatch = require('./lib/botwatch');
 const fs = require('fs');
 
 const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 3000);
@@ -194,12 +195,23 @@ app.post('/api/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+const AVATAR_DIR = path.join(store.DATA_DIR, 'avatars');
+app.get('/avatars/:id', (req, res) => {
+  const id = String(req.params.id || '').replace(/\.jpg$/, '');
+  if (!/^u[0-9a-f]{16}$/.test(id)) return res.status(404).end();
+  const f = path.join(AVATAR_DIR, id + '.jpg');
+  if (!fs.existsSync(f)) return res.status(404).end();
+  res.set('Cache-Control', 'private, max-age=300');
+  res.type('jpg').sendFile(f);
+});
+
 app.use('/api', (req, res, next) => {
   const uid = sessionUid(req);
   if (uid) {
     req.uid = uid;
     const cu = uid === 'legacy' ? null : accounts.byId(uid);
     if (cu && cu.mustChange && !['/session', '/account/password', '/logout'].includes(req.path)) return res.status(403).json({ error: 'لازم تغيّر كلمة السر الأول', code: 'must_change' });
+    if (cu && !cu.termsAt && !['/session', '/account/terms', '/logout'].includes(req.path)) return res.status(403).json({ error: 'لازم توافق على شروط الاستخدام الأول', code: 'terms' });
     return next();
   }
   res.status(401).json({ error: 'محتاج تسجيل دخول' });
@@ -208,7 +220,91 @@ app.use('/api', (req, res, next) => {
 app.get('/api/session', (req, res) => {
   const u = req.uid === 'legacy' ? null : accounts.byId(req.uid);
   if (u) staff.tagVisit(req, u.id, u.username);
-  res.json({ ok: true, legacy: req.uid === 'legacy', username: u ? u.username : null, email: u ? u.email : null, owner: isOwner(u), mustChange: !!(u && u.mustChange) });
+  res.json({ ok: true, legacy: req.uid === 'legacy', username: u ? u.username : null, email: u ? u.email : null, owner: isOwner(u), mustChange: !!(u && u.mustChange), termsAccepted: u ? !!u.termsAt : legacyTerms(), avatar: u && u.avatarAt ? '/avatars/' + u.id + '.jpg?v=' + u.avatarAt : null });
+});
+
+const LEGACY_TERMS = path.join(store.DATA_DIR, 'legacy-terms.txt');
+const legacyTerms = () => fs.existsSync(LEGACY_TERMS);
+
+app.post('/api/account/terms', (req, res) => {
+  if (req.uid === 'legacy') { try { fs.writeFileSync(LEGACY_TERMS, String(Date.now())); } catch (e) { /* ignore */ } return res.json({ ok: true }); }
+  accounts.setFlag(req.uid, 'termsAt', Date.now());
+  res.json({ ok: true });
+});
+
+function needUser(req, res) {
+  const u = accounts.byId(req.uid);
+  if (!u) { res.status(403).json({ error: 'مش متاح لدخول المالك القديم. ادخل بحساب.' }); return null; }
+  return u;
+}
+
+app.post('/api/account/username', (req, res) => {
+  const u = needUser(req, res); if (!u) return;
+  const r = accounts.setUsername(u.id, (req.body || {}).username);
+  if (r.status !== 200) return res.status(r.status).json({ error: r.error });
+  res.json({ ok: true });
+});
+
+app.post('/api/account/email/start', async (req, res) => {
+  const u = needUser(req, res); if (!u) return;
+  if (isOwner(u)) return res.status(403).json({ error: 'إيميل حساب المالك مينفعش يتغيّر من هنا.' });
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  noteFailure(req);
+  if (!accounts.checkPassword(u.id, (req.body || {}).password)) return res.status(401).json({ error: 'كلمة السر غلط' });
+  const r = await accounts.startEmailChange(u.id, (req.body || {}).email);
+  if (r.status !== 200) return res.status(r.status).json({ error: r.error });
+  res.json({ ok: true });
+});
+
+app.post('/api/account/email/verify', (req, res) => {
+  const u = needUser(req, res); if (!u) return;
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  const r = accounts.finishEmailChange(u.id, (req.body || {}).code);
+  if (r.status !== 200) { noteFailure(req); return res.status(r.status).json({ error: r.error }); }
+  res.json({ ok: true });
+});
+
+app.post('/api/account/password-change', (req, res) => {
+  const u = needUser(req, res); if (!u) return;
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  const b = req.body || {};
+  if (!accounts.checkPassword(u.id, b.current)) { noteFailure(req); return res.status(401).json({ error: 'كلمة السر الحالية غلط' }); }
+  if (String(b.password || '').length < 8) return res.status(400).json({ error: 'كلمة السر الجديدة لازم تكون 8 حروف على الأقل' });
+  accounts.setPassword(u.id, String(b.password));
+  res.json({ ok: true });
+});
+
+app.post('/api/account/avatar', (req, res) => {
+  const u = needUser(req, res); if (!u) return;
+  const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String((req.body || {}).image || ''));
+  if (!m) return res.status(400).json({ error: 'الصورة مش مظبوطة' });
+  const buf = Buffer.from(m[1], 'base64');
+  if (buf.length > 150 * 1024 || buf[0] !== 0xff || buf[1] !== 0xd8) return res.status(400).json({ error: 'الصورة كبيرة أو مش JPEG' });
+  fs.mkdirSync(AVATAR_DIR, { recursive: true });
+  fs.writeFileSync(path.join(AVATAR_DIR, u.id + '.jpg'), buf);
+  accounts.setFlag(u.id, 'avatarAt', Date.now());
+  res.json({ ok: true, avatar: '/avatars/' + u.id + '.jpg?v=' + Date.now() });
+});
+
+app.delete('/api/account/avatar', (req, res) => {
+  const u = needUser(req, res); if (!u) return;
+  try { fs.unlinkSync(path.join(AVATAR_DIR, u.id + '.jpg')); } catch (e) { /* ignore */ }
+  accounts.setFlag(u.id, 'avatarAt', null);
+  res.json({ ok: true });
+});
+
+app.post('/api/account/delete', (req, res) => {
+  const u = needUser(req, res); if (!u) return;
+  if (isOwner(u)) return res.status(403).json({ error: 'حساب المالك مينفعش يتمسح من هنا.' });
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  if (!accounts.checkPassword(u.id, (req.body || {}).password)) { noteFailure(req); return res.status(401).json({ error: 'كلمة السر غلط' }); }
+  const db = store.readDb();
+  db.bots = db.bots.filter((b) => { if (b.ownerId !== u.id) return true; manager.remove(b.id); return false; });
+  store.writeDb(db);
+  try { fs.unlinkSync(path.join(AVATAR_DIR, u.id + '.jpg')); } catch (e) { /* ignore */ }
+  accounts.deleteUser(u.id);
+  res.clearCookie(SESSION_COOKIE, { path: '/' });
+  res.json({ ok: true });
 });
 
 app.post('/api/account/password', (req, res) => {
@@ -465,6 +561,81 @@ app.delete('/api/bots/:id/filters/:fid', (req, res) => {
 });
 
 // ---------- كتالوج الأوامر ----------
+app.get('/api/bots/:id/channels', (req, res) => {
+  const bot = store.readDb().bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  const rt = manager.runtime.get(bot.id);
+  const client = rt && rt.client && rt.client.isReady() ? rt.client : null;
+  if (!client) return res.json({ online: false, channels: [] });
+  const g = (bot.mainGuildId && client.guilds.cache.get(bot.mainGuildId)) || client.guilds.cache.first();
+  if (!g) return res.json({ online: true, channels: [] });
+  const chans = Array.from(g.channels.cache.values()).filter((c) => c.type === 0 || c.type === 5).sort((a, b) => a.rawPosition - b.rawPosition).map((c) => ({ id: c.id, name: c.name }));
+  res.json({ online: true, guild: g.name, channels: chans });
+});
+
+const WELCOME_DEFAULT = { enabled: false, mode: 'detailed', channels: [], message: 'أهلاً بيك {@user} في {Server}! نورتنا 🌟', deleteAfter: 10, image: false, dmEnabled: false, dmText: '', dmMention: false };
+
+app.get('/api/bots/:id/welcome', (req, res) => {
+  const bot = store.readDb().bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  const st = manager.status(bot.id);
+  res.json({ welcome: Object.assign({}, WELCOME_DEFAULT, bot.welcome || {}), online: st.status === 'online', memIntent: st.memIntent, imageAvailable: require('./lib/welcomeimg').available() });
+});
+
+app.put('/api/bots/:id/welcome', async (req, res) => {
+  const db = store.readDb();
+  const bot = db.bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  const b = req.body || {};
+  const ids = (Array.isArray(b.channels) ? b.channels : []).map(String).filter((x) => /^\d{5,25}$/.test(x)).slice(0, 10);
+  const w = {
+    enabled: !!b.enabled,
+    mode: b.mode === 'mention' ? 'mention' : 'detailed',
+    channels: ids,
+    message: String(b.message || '').slice(0, 1500),
+    deleteAfter: Math.min(300, Math.max(3, parseInt(b.deleteAfter, 10) || 10)),
+    image: !!b.image,
+    dmEnabled: !!b.dmEnabled,
+    dmText: String(b.dmText || '').slice(0, 1500),
+    dmMention: !!b.dmMention
+  };
+  if (w.enabled && !w.channels.length) return res.status(400).json({ error: 'اختار روم واحد على الأقل للترحيب.' });
+  const before = !!(bot.welcome && (bot.welcome.enabled || bot.welcome.dmEnabled));
+  const after = !!(w.enabled || w.dmEnabled);
+  bot.welcome = w;
+  store.writeDb(db);
+  const st = manager.status(bot.id);
+  let restarted = false;
+  if (st.status === 'online' && ((after && !st.memIntent) || (before && !after && st.memIntent))) {
+    restarted = true;
+    manager.restart(bot).catch(() => {});
+  }
+  res.json({ ok: true, restarted });
+});
+
+app.get('/api/bots/:id/replies', (req, res) => {
+  const bot = store.readDb().bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  const custom = bot.customReplies || {};
+  const cmds = (bot.enabledCommands || []).map((id) => catalog.findCommand(id)).filter(Boolean).map((c) => ({ id: c.id, slash: '/' + c.id, description: (c.description && (c.description.ar || c.description)) || '', descriptionEn: (c.description && c.description.en) || '', reply: String(custom[c.id] || '') }));
+  res.json({ commands: cmds });
+});
+
+app.put('/api/bots/:id/replies', (req, res) => {
+  const db = store.readDb();
+  const bot = db.bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  const input = (req.body || {}).replies || {};
+  const out = {};
+  for (const id of (bot.enabledCommands || [])) {
+    const v = String(input[id] || '').trim().slice(0, 1500);
+    if (v) out[id] = v;
+  }
+  bot.customReplies = out;
+  store.writeDb(db);
+  res.json({ ok: true });
+});
+
 app.get('/api/catalog', (req, res) => {
   res.json({ categories: catalog.publicCatalog() });
 });
@@ -616,6 +787,16 @@ app.delete('/api/staff/bots/:id', requireSection('site'), (req, res) => {
 app.get('/api/staff/visits', requireSection('visitlog'), (req, res) => {
   const all = staff.listVisits();
   res.json({ total: all.length, visits: all.slice(0, 500).map((v) => ({ t: v.t, ip: v.ip, ua: v.ua, user: v.user || null })) });
+});
+
+app.get('/api/staff/botwatch', requireSection('site', true), (req, res) => {
+  const kind = String(req.query.kind || '');
+  res.json({ alerts: botwatch.listAlerts(), unread: botwatch.unreadCount(), events: botwatch.listEvents(['command', 'ban', 'message', 'alert'].includes(kind) ? kind : '') });
+});
+
+app.post('/api/staff/botwatch/read', requireSection('site', true), (req, res) => {
+  botwatch.markRead();
+  res.json({ ok: true });
 });
 
 // ---------- الحسابات ----------

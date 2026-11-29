@@ -10,7 +10,7 @@
   const el = (id) => document.getElementById(id);
   const PAGE_TITLES = {
     bots: 'nav.bots', add: 'nav.add', commands: 'nav.commands', status: 'nav.status',
-    devs: 'nav.devs', filter: 'nav.filter', autoreplies: 'nav.autoreplies', about: 'nav.about', 'staff-admin': 'nav.siteAdmin', 'staff-visits': 'nav.siteVisits', 'staff-accounts': 'nav.siteAccounts', 'staff-perms': 'nav.sitePerms'
+    devs: 'nav.devs', filter: 'nav.filter', autoreplies: 'nav.autoreplies', about: 'nav.about', 'staff-admin': 'nav.siteAdmin', 'staff-visits': 'nav.siteVisits', 'staff-accounts': 'nav.siteAccounts', 'staff-perms': 'nav.sitePerms', welcome: 'nav.welcome', replies: 'nav.replies', settings: 'nav.settings'
   };
 
   function esc(value) {
@@ -479,7 +479,10 @@
     if (state.page === 'filter') renderFilters(true);
     if (state.page === 'autoreplies') renderAutoReplies(true);
     if (state.page === 'about') renderAbout();
-    if (state.page === 'staff-admin') renderAdmin();
+    if (state.page === 'welcome') renderWelcome();
+    if (state.page === 'replies') renderReplies();
+    if (state.page === 'settings') renderSettings();
+    if (state.page === 'staff-admin') { renderAdmin(); renderBotWatch(); }
     if (state.page === 'staff-visits') renderVisits();
     if (state.page === 'staff-accounts') renderAccounts();
     if (state.page === 'staff-perms') renderPerms();
@@ -827,6 +830,7 @@
   }
 
   function bindEvents() {
+    bindExtras();
     bindExtra();
     const forms = { login: 'formLogin', signup: 'formSignup', verify: 'formVerify', owner: 'formOwner', change: 'formChange', forgot: 'formForgot', reset: 'formReset' };
     function showForm(name) {
@@ -972,7 +976,180 @@
     });
   }
 
+  // ---------- ميزات جديدة: الترحيب، تخصيص الردود، الحساب، الشروط، نشاط البوتات ----------
+  const L = (a, e) => (window.I18N && window.I18N.lang === 'en' ? e : a);
+  const VARS_HTML = () => '<div class="vars-card"><strong>' + esc(L('المتغيرات اللي تقدر تستخدمها:', 'Variables you can use:')) + '</strong>' +
+    '<div><code dir="ltr">{@user}</code> ' + esc(L('منشن للعضو', 'mentions the member')) + '</div>' +
+    '<div><code dir="ltr">{user}</code> ' + esc(L('اسم المستخدم بتاع العضو', "the member's username")) + '</div>' +
+    '<div><code dir="ltr">{Server}</code> ' + esc(L('اسم السيرفر', 'the server name')) + '</div></div>';
+  const noBotCard = () => '<div class="card"><p class="muted">' + esc(L('ضيف بوت الأول من «إضافة بوت».', 'Add a bot first from "Add bot".')) + '</p></div>';
+
+  function setPageHtml(id, html) { el('page-' + id).innerHTML = html; }
+
+  // --- الترحيب
+  const wel = { botId: null, data: null, channels: [], online: false };
+  async function renderWelcome() {
+    const bot = selectedBot();
+    if (!bot) { setPageHtml('welcome', noBotCard()); return; }
+    let data; let ch = { channels: [], online: false };
+    try {
+      data = await api('/bots/' + encodeURIComponent(bot.id) + '/welcome');
+      try { ch = await api('/bots/' + encodeURIComponent(bot.id) + '/channels'); } catch (e) { /* ignore */ }
+    } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); return; }
+    const w = data.welcome; wel.botId = bot.id;
+    const chk = (id, on, label) => '<label class="chk-row"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + ' /> <span>' + esc(label) + '</span></label>';
+    const chans = (ch.channels || []).map((c) => '<label class="chk-row"><input type="checkbox" name="wch" value="' + esc(c.id) + '"' + (w.channels.includes(c.id) ? ' checked' : '') + ' /> <span># ' + esc(c.name) + '</span></label>').join('');
+    setPageHtml('welcome',
+      '<div class="card"><h3>' + esc(L('رسالة الترحيب في الروم', 'Welcome message in channel')) + '</h3>' +
+      '<p class="muted">' + esc(L('لما عضو جديد يدخل السيرفر البوت يرحب بيه.', 'When a new member joins, the bot welcomes them.')) + '</p>' +
+      (!data.memIntent && (w.enabled || w.dmEnabled) && data.online ? '<div class="bot-error">' + esc(L('الترحيب محتاج تفعيل «Server Members Intent» من Discord Developer Portal (Bot ← Privileged Gateway Intents) وبعدين شغّل البوت تاني.', 'Welcome needs "Server Members Intent" enabled in the Discord Developer Portal (Bot > Privileged Gateway Intents). Then restart the bot.')) + '</div>' : '') +
+      (!data.imageAvailable ? '<div class="bot-error">' + esc(L('صورة الترحيب مش متاحة على السيرفر دلوقتي.', 'Welcome image is not available on this server right now.')) + '</div>' : '') +
+      chk('wlOn', w.enabled, L('تفعيل الترحيب في الروم', 'Enable welcome in channel')) +
+      '<div class="field"><span>' + esc(L('نوع الترحيب', 'Welcome type')) + '</span>' +
+      '<label class="chk-row"><input type="radio" name="wlMode" value="detailed"' + (w.mode === 'detailed' ? ' checked' : '') + ' /> <span>' + esc(L('رسالة مفصلة مخصصة + منشن للعضو (متتمسحش)', 'Custom detailed message + member mention (never deleted)')) + '</span></label>' +
+      '<label class="chk-row"><input type="radio" name="wlMode" value="mention"' + (w.mode === 'mention' ? ' checked' : '') + ' /> <span>' + esc(L('منشن للعضو بس (بتتمسح تلقائي)', 'Mention only (auto-deleted)')) + '</span></label></div>' +
+      '<div class="field" id="wlMsgBox"><span>' + esc(L('رسالة الترحيب', 'Welcome message')) + '</span><textarea id="wlMsg" rows="4" maxlength="1500">' + esc(w.message) + '</textarea>' + VARS_HTML() + '</div>' +
+      '<div class="field" id="wlDelBox"><span>' + esc(L('تتمسح بعد (ثواني)', 'Delete after (seconds)')) + '</span><input type="number" id="wlDel" min="3" max="300" value="' + esc(w.deleteAfter) + '" /></div>' +
+      '<div class="field"><span>' + esc(L('الرومات اللي يرحب فيها', 'Channels to welcome in')) + (ch.guild ? ' (' + esc(ch.guild) + ')' : '') + '</span>' +
+      (chans || '<p class="muted">' + esc(ch.online ? L('مفيش رومات نصية.', 'No text channels.') : L('شغّل البوت الأول عشان تظهر الرومات.', 'Start the bot first to list channels.')) + '</p>') + '</div>' +
+      chk('wlImg', w.image, L('إضافة صورة ترحيب (بشكل مشابه لـ ProBot) مع الرسالة', 'Attach a welcome image (ProBot style)')) + '</div>' +
+      '<div class="card"><h3>' + esc(L('رسالة الترحيب في الخاص (DM)', 'Welcome DM')) + '</h3>' +
+      chk('wlDm', w.dmEnabled, L('تفعيل رسالة الخاص', 'Enable DM')) +
+      '<div class="field"><span>' + esc(L('نص رسالة الخاص', 'DM text')) + '</span><textarea id="wlDmText" rows="4" maxlength="1500">' + esc(w.dmText) + '</textarea>' + VARS_HTML() + '</div>' +
+      chk('wlDmMention', w.dmMention, L('منشن للعضو في الرسالة', 'Mention the member in the DM')) +
+      '</div><div class="ar-actions"><button class="btn primary" id="wlSave" type="button">' + esc(L('حفظ', 'Save')) + '</button></div>');
+    const sync = () => {
+      const m = (document.querySelector('input[name=wlMode]:checked') || {}).value;
+      el('wlMsgBox').hidden = m === 'mention'; el('wlDelBox').hidden = m !== 'mention';
+    };
+    document.querySelectorAll('input[name=wlMode]').forEach((r) => r.addEventListener('change', sync)); sync();
+    el('wlSave').addEventListener('click', async () => {
+      const body = {
+        enabled: el('wlOn').checked, mode: (document.querySelector('input[name=wlMode]:checked') || {}).value,
+        message: el('wlMsg').value, deleteAfter: el('wlDel').value, image: el('wlImg').checked,
+        channels: Array.from(document.querySelectorAll('input[name=wch]:checked')).map((c) => c.value),
+        dmEnabled: el('wlDm').checked, dmText: el('wlDmText').value, dmMention: el('wlDmMention').checked
+      };
+      try {
+        const r = await api('/bots/' + encodeURIComponent(bot.id) + '/welcome', { method: 'PUT', body });
+        toast(L('اتحفظ', 'Saved') + (r.restarted ? L(' — البوت بيعيد التشغيل', ' - bot is restarting') : ''), 'ok');
+        if (r.restarted) setTimeout(() => { refreshBots(true); if (state.page === 'welcome') renderWelcome(); }, 6000);
+      } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
+    });
+  }
+
+  // --- تخصيص رد للأوامر
+  async function renderReplies() {
+    const bot = selectedBot();
+    if (!bot) { setPageHtml('replies', noBotCard()); return; }
+    let data;
+    try { data = await api('/bots/' + encodeURIComponent(bot.id) + '/replies'); } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); return; }
+    setPageHtml('replies',
+      '<div class="card"><p class="muted">' + esc(L('اكتب الرد اللي عايزه لكل أمر. لو سيبت الخانة فاضية الأمر بيشتغل عادي.', 'Write a custom reply for each command. Leave empty to keep the default behavior.')) + '</p>' + VARS_HTML() + '</div>' +
+      (data.commands.length ? data.commands.map((c) => '<div class="card reply-row"><strong dir="ltr">' + esc(c.slash) + '</strong> <small class="muted">' + esc(L(c.description, c.descriptionEn) || '') + '</small>' +
+        '<label class="field"><span>' + esc(L('الرد المخصص:', 'Custom reply:')) + '</span><textarea rows="2" maxlength="1500" data-rid="' + esc(c.id) + '">' + esc(c.reply) + '</textarea></label></div>').join('')
+        : '<div class="card"><p class="muted">' + esc(L('مفيش أوامر مضافة لسه.', 'No commands added yet.')) + '</p></div>') +
+      (data.commands.length ? '<div class="ar-actions"><button class="btn primary" id="rpSave" type="button">' + esc(L('حفظ', 'Save')) + '</button></div>' : ''));
+    const btn = el('rpSave');
+    if (btn) btn.addEventListener('click', async () => {
+      const replies = {};
+      document.querySelectorAll('#page-replies textarea[data-rid]').forEach((x) => { replies[x.dataset.rid] = x.value; });
+      try { await api('/bots/' + encodeURIComponent(bot.id) + '/replies', { method: 'PUT', body: { replies } }); toast(L('اتحفظ', 'Saved'), 'ok'); }
+      catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
+    });
+  }
+
+  // --- الإعدادات
+  function avatarImg(sess, cls) {
+    return sess.avatar ? '<img class="' + cls + '" src="' + esc(sess.avatar) + '" alt="" />' : '<span class="' + cls + ' ph">' + esc((sess.username || '?').slice(0, 1).toUpperCase()) + '</span>';
+  }
+  async function renderSettings() {
+    const sess = state.sess || {};
+    if (sess.legacy) { setPageHtml('settings', '<div class="card"><p class="muted">' + esc(L('الإعدادات متاحة للحسابات بس. ادخل بحساب.', 'Settings are available for accounts only.')) + '</p></div>'); return; }
+    setPageHtml('settings',
+      '<div class="card"><h3>' + esc(L('صورة الحساب', 'Profile picture')) + '</h3><div class="set-avatar">' + avatarImg(sess, 'av-lg') +
+      '<div><input type="file" id="avFile" accept="image/*" /><div class="ar-actions"><button class="btn ghost small" id="avDel" type="button">' + esc(L('إزالة الصورة', 'Remove picture')) + '</button></div></div></div></div>' +
+      '<div class="card"><h3>' + esc(L('اسم المستخدم', 'Username')) + '</h3><div class="inline-form"><input type="text" id="stName" maxlength="30" value="' + esc(sess.username || '') + '" /><button class="btn primary" id="stNameSave" type="button">' + esc(L('حفظ', 'Save')) + '</button></div></div>' +
+      '<div class="card"><h3>' + esc(L('الإيميل', 'Email')) + '</h3><p class="muted" dir="ltr">' + esc(sess.email || '') + '</p>' +
+      (sess.owner ? '<p class="muted">' + esc(L('إيميل حساب المالك مينفعش يتغيّر من هنا.', 'The owner email cannot be changed here.')) + '</p>' :
+        '<div class="field"><input type="email" id="stEmail" placeholder="new@email.com" dir="ltr" /><input type="password" id="stEmailPw" placeholder="' + esc(L('كلمة السر الحالية', 'Current password')) + '" /><button class="btn primary" id="stEmailSend" type="button">' + esc(L('ابعت كود التأكيد', 'Send confirmation code')) + '</button>' +
+        '<div id="stEmailStep2" hidden><input type="text" id="stEmailCode" inputmode="numeric" maxlength="6" placeholder="000000" dir="ltr" /><button class="btn primary" id="stEmailVerify" type="button">' + esc(L('تأكيد', 'Confirm')) + '</button></div></div>') + '</div>' +
+      '<div class="card"><h3>' + esc(L('تغيير كلمة السر', 'Change password')) + '</h3><div class="field"><input type="password" id="stPwOld" placeholder="' + esc(L('كلمة السر الحالية', 'Current password')) + '" /><input type="password" id="stPwNew" placeholder="' + esc(L('كلمة السر الجديدة (8 حروف على الأقل)', 'New password (8+ chars)')) + '" /><button class="btn primary" id="stPwSave" type="button">' + esc(L('تغيير', 'Change')) + '</button></div></div>' +
+      (sess.owner ? '' : '<div class="card danger-zone"><h3>' + esc(L('مسح الحساب', 'Delete account')) + '</h3><p class="muted">' + esc(L('هيتمسح حسابك وكل بوتاتك نهائي ومفيش رجوع.', 'Your account and all your bots will be permanently deleted.')) + '</p><div class="field"><input type="password" id="stDelPw" placeholder="' + esc(L('كلمة السر للتأكيد', 'Password to confirm')) + '" /><button class="btn danger" id="stDel" type="button">' + esc(L('مسح حسابي نهائي', 'Delete my account')) + '</button></div></div>'));
+    const run = async (fn, okMsg) => { try { await fn(); if (okMsg) toast(okMsg, 'ok'); } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); } };
+    el('avFile').addEventListener('change', (ev) => {
+      const f = ev.target.files && ev.target.files[0]; if (!f) return;
+      const img = new Image(); const url = URL.createObjectURL(f);
+      img.onload = () => {
+        const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+        const s = Math.min(img.width, img.height); x.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 128, 128);
+        URL.revokeObjectURL(url);
+        run(async () => { const r = await api('/account/avatar', { method: 'POST', body: { image: c.toDataURL('image/jpeg', 0.85) } }); state.sess.avatar = r.avatar; drawAcct(); renderSettings(); }, L('اتغيّرت الصورة', 'Picture updated'));
+      };
+      img.onerror = () => toast(L('الصورة مش مظبوطة', 'Invalid image'), 'err');
+      img.src = url;
+    });
+    el('avDel').addEventListener('click', () => run(async () => { await api('/account/avatar', { method: 'DELETE' }); state.sess.avatar = null; drawAcct(); renderSettings(); }, L('اتشالت الصورة', 'Picture removed')));
+    el('stNameSave').addEventListener('click', () => run(async () => { const v = el('stName').value.trim(); await api('/account/username', { method: 'POST', body: { username: v } }); state.sess.username = v; drawAcct(); }, L('اتغيّر اسم المستخدم', 'Username updated')));
+    if (!sess.owner) {
+      el('stEmailSend').addEventListener('click', () => run(async () => { await api('/account/email/start', { method: 'POST', body: { email: el('stEmail').value, password: el('stEmailPw').value } }); el('stEmailStep2').hidden = false; }, L('بعتنا كود على الإيميل الجديد', 'Code sent to the new email')));
+      el('stEmailVerify').addEventListener('click', () => run(async () => { await api('/account/email/verify', { method: 'POST', body: { code: el('stEmailCode').value } }); state.sess = await api('/session'); renderSettings(); }, L('اتغيّر الإيميل', 'Email updated')));
+      el('stDel').addEventListener('click', () => { if (!confirm(L('متأكد؟ هيتمسح حسابك وكل بوتاتك.', 'Sure? Your account and bots will be deleted.'))) return; run(async () => { await api('/account/delete', { method: 'POST', body: { password: el('stDelPw').value } }); location.reload(); }); });
+    }
+    el('stPwSave').addEventListener('click', () => run(async () => { await api('/account/password-change', { method: 'POST', body: { current: el('stPwOld').value, password: el('stPwNew').value } }); el('stPwOld').value = ''; el('stPwNew').value = ''; }, L('اتغيّرت كلمة السر', 'Password changed')));
+  }
+
+  // --- قائمة الحساب أسفل السايدبار
+  function drawAcct() {
+    const s = state.sess || {};
+    const name = s.legacy ? L('المالك', 'Owner') : (s.username || '');
+    el('acctBtn').innerHTML = avatarImg(s.legacy ? {} : s, 'av-sm') + '<span class="acct-name">' + esc(name) + '</span><span class="acct-caret">▴</span>';
+    el('acctSettings').hidden = !!s.legacy;
+  }
+
+  // --- شروط الاستخدام
+  const TERMS_AR = '١. الموقع مخصص لإنشاء وإدارة بوتات ديسكورد بشكل قانوني وآمن فقط.\n٢. يُمنع منعاً باتاً استخدام الموقع أو البوتات في أي شيء خاطئ أو مخالف للقانون، ومنه: الاحتيال، النصب، الاختراق، التهديد، التحرش، نشر محتوى مسيء أو ممنوع، سرقة الحسابات، أو إرسال رسائل مزعجة (سبام) بشكل جماعي.\n٣. يُمنع استخدام الموقع بما يخالف شروط استخدام ديسكورد وسياساتها.\n٤. أنت المسؤول الوحيد والكامل عن كل بوت تضيفه وعن كل ما يفعله وعن أي استخدام لحسابك، وتقع المسؤولية القانونية والأخلاقية عليك أنت وحدك وليس على مالك الموقع.\n٥. مالك الموقع غير مسؤول عن أي ضرر أو خسارة أو مخالفة تنتج عن استخدامك للموقع أو للبوتات.\n٦. يحق لمالك الموقع إيقاف أي بوت أو حذف أي حساب يخالف هذه الشروط دون إنذار مسبق.\n٧. بالضغط على «أوافق» فأنت تقرّ بأنك قرأت هذه الشروط وفهمتها وتوافق عليها كاملة.';
+  const TERMS_EN = '1. This site is only for creating and managing Discord bots in a lawful and safe way.\n2. You must not use the site or its bots for anything wrong or illegal, including fraud, scams, hacking, threats, harassment, abusive or prohibited content, account theft, or mass spam.\n3. You must not use the site in violation of Discord\'s terms and policies.\n4. You alone are fully responsible for every bot you add, everything it does, and any use of your account. The responsibility is yours, not the site owner\'s.\n5. The site owner is not liable for any damage, loss or violation resulting from your use of the site or the bots.\n6. The owner may stop any bot or delete any account that breaks these terms without notice.\n7. By pressing "I agree" you confirm you have read, understood and accept these terms.';
+  function showTerms() {
+    return new Promise((resolve) => {
+      const m = el('termsModal'); el('termsText').textContent = L(TERMS_AR, TERMS_EN); el('termsOk').textContent = L('أوافق', 'I agree'); m.hidden = false;
+      el('termsOk').onclick = async () => {
+        try { await api('/account/terms', { method: 'POST' }); m.hidden = true; resolve(); } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
+      };
+    });
+  }
+
+  // --- إدارة الموقع: نشاط البوتات والتنبيهات
+  const KIND_LABEL = () => ({ command: L('أمر', 'Command'), ban: L('حظر', 'Ban'), message: L('رسالة', 'Message'), alert: L('تنبيه', 'Alert') });
+  const fmtT = (ms) => new Date(ms).toLocaleString(window.I18N && window.I18N.lang === 'en' ? 'en-GB' : 'ar-EG');
+  async function renderBotWatch() {
+    const box = el('watchBox'); if (!box) return;
+    let d;
+    try { d = await api('/staff/botwatch'); } catch (err) { if (!err.unauthorized && !lockedOut(err)) { /* hidden for non-owner */ } box.innerHTML = ''; return; }
+    const kl = KIND_LABEL();
+    box.innerHTML = '<div class="card"><div class="page-head"><h3>' + esc(L('تنبيهات النشاط المشبوه', 'Suspicious activity alerts')) + (d.unread ? ' <span class="pill err">' + d.unread + '</span>' : '') + '</h3>' +
+      '<button class="btn ghost small" id="wReadAll" type="button">' + esc(L('تمت القراءة', 'Mark read')) + '</button></div>' +
+      '<p class="muted">' + esc(L('بيتبعتلك إيميل لما بوت يعمل حظر جماعي أو رسايل جماعية. السجل مش بيقرا رسايل الأعضاء.', 'You get an email when a bot does mass bans or mass messages. The log never reads members\' messages.')) + '</p>' +
+      (d.alerts.length ? d.alerts.map((a) => '<div class="watch-row alert' + (a.read ? '' : ' unread') + '"><div><strong>' + esc(a.bot) + '</strong> · ' + esc(a.text) + '<small class="muted"> · ' + esc(fmtT(a.t)) + '</small></div><button class="btn danger small" data-wstop="' + esc(a.botId) + '">' + esc(L('إيقاف البوت', 'Stop bot')) + '</button></div>').join('') : '<p class="muted">' + esc(L('مفيش تنبيهات.', 'No alerts.')) + '</p>') + '</div>' +
+      '<div class="card"><h3>' + esc(L('سجل نشاط البوتات', 'Bot activity log')) + '</h3><div class="watch-list">' +
+      (d.events.length ? d.events.slice(0, 80).map((e) => '<div class="watch-row"><span class="pill">' + esc(kl[e.kind] || e.kind) + '</span> <strong>' + esc(e.bot) + '</strong> <span dir="auto">' + esc(e.text) + '</span> <small class="muted">' + esc(fmtT(e.t)) + '</small></div>').join('') : '<p class="muted">' + esc(L('مفيش نشاط متسجل لسه.', 'No activity recorded yet.')) + '</p>') + '</div></div>';
+    el('wReadAll').addEventListener('click', async () => { await api('/staff/botwatch/read', { method: 'POST' }); renderBotWatch(); });
+    box.querySelectorAll('[data-wstop]').forEach((b) => b.addEventListener('click', async () => {
+      try { await api('/staff/bots/' + encodeURIComponent(b.dataset.wstop) + '/stop', { method: 'POST' }); toast(L('اتوقف البوت', 'Bot stopped'), 'ok'); refreshBots(true); } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
+    }));
+  }
+
+  function bindExtras() {
+    const menu = el('acctMenu');
+    el('acctBtn').addEventListener('click', (e) => { e.stopPropagation(); menu.classList.toggle('open'); });
+    document.addEventListener('click', () => menu.classList.remove('open'));
+    el('acctSettings').addEventListener('click', () => { menu.classList.remove('open'); goPage('settings'); });
+  }
+
   async function enterApp() {
+    state.sess = await api('/session');
+    if (!state.sess.termsAccepted) await showTerms();
+    drawAcct();
     await refreshStaffState();
     await refreshBots(true);
     await goPage('bots');

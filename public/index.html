@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
   <script>try{var th=localStorage.getItem("bp_theme");if(th)document.documentElement.setAttribute("data-theme",th)}catch(e){}</script>
-  <link rel="stylesheet" href="/style.css?v=20261129e" />
+  <link rel="stylesheet" href="/style.css?v=20261129f" />
 </head>
 <body>
   <div class="login-screen" id="loginScreen">
@@ -93,6 +93,8 @@
         <button class="nav-item" data-page="add"><span class="ico">＋</span> <span data-i18n="nav.add">إضافة بوت</span></button>
         <button class="nav-item" data-page="commands"><span class="ico">⚙</span> <span data-i18n="nav.commands">إضافة أوامر للبوت</span></button>
         <button class="nav-item" data-page="autoreplies"><span class="ico">✎</span> <span data-i18n="nav.autoreplies">الردود التلقائية</span></button>
+        <button class="nav-item" data-page="welcome"><span class="ico">👋</span> <span data-i18n="nav.welcome">الترحيب</span></button>
+        <button class="nav-item" data-page="replies"><span class="ico">💬</span> <span data-i18n="nav.replies">تخصيص رد للأوامر</span></button>
         <button class="nav-item" data-page="filter"><span class="ico">⛨</span> <span data-i18n="nav.filter">الحماية والفلتر</span></button>
         <button class="nav-item" data-page="status"><span class="ico">◉</span> <span data-i18n="nav.status">حالة البوت</span></button>
         <button class="nav-item" data-page="devs"><span class="ico">⌘</span> <span data-i18n="nav.devs">المطورين</span></button>
@@ -103,7 +105,13 @@
         <div class="server-state"><span class="dot" id="serverDot"></span><span id="serverState">…</span></div>
         <div class="lang-switch" data-lang-switch></div>
         <button class="btn ghost small theme-btn" id="themeBtn" type="button"></button>
-        <button class="btn ghost small" id="logoutBtn" type="button" data-i18n="nav.logout">خروج</button>
+        <div class="acct-menu" id="acctMenu">
+          <div class="acct-pop">
+            <button class="btn ghost small" id="acctSettings" type="button" data-i18n="nav.settings">الإعدادات</button>
+            <button class="btn ghost small" id="logoutBtn" type="button" data-i18n="nav.logout">خروج</button>
+          </div>
+          <button class="acct-btn" id="acctBtn" type="button"></button>
+        </div>
       </div>
     </aside>
 
@@ -301,6 +309,10 @@
         <div class="card about" id="aboutBody"></div>
       </section>
 
+      <section class="page" id="page-welcome" hidden></section>
+      <section class="page" id="page-replies" hidden></section>
+      <section class="page" id="page-settings" hidden></section>
+
       <!-- إدارة الموقع -->
       <section class="page" id="page-staff-admin" hidden>
         <div class="page-head">
@@ -309,6 +321,7 @@
             <p class="muted" data-i18n="staff.adminSub">تحكم كامل في كل بوت مضاف.</p>
           </div>
         </div>
+        <div id="watchBox"></div>
         <div class="admin-list" id="adminList"></div>
         <div class="empty small" id="adminEmpty" hidden><p class="muted" data-i18n="staff.noBots">مفيش بوتات.</p></div>
       </section>
@@ -363,6 +376,14 @@
     </main>
   </div>
 
+  <div class="modal" id="termsModal" hidden>
+    <div class="modal-card terms-card">
+      <h3 data-i18n="nav.terms">شروط الاستخدام</h3>
+      <div class="terms-text" id="termsText"></div>
+      <button class="btn primary" id="termsOk" type="button">أوافق</button>
+    </div>
+  </div>
+
   <div class="modal" id="pwModal" hidden>
     <form class="modal-card" id="pwForm">
       <h3 id="pwTitle"></h3>
@@ -377,8 +398,7 @@
   </div>
 
   <div class="toast" id="toast" hidden></div>
-  <script src="/i18n.js?v=20261129e"></script>
-  <script src="/app.js?v=20261129e"></script>
-  <script src="/recitation.js?v=20261129e"></script>
+  <script src="/i18n.js?v=20261129f"></script>
+  <script src="/app.js?v=20261129f"></script>
 </body>
 </html>
