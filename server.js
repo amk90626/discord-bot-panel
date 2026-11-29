@@ -790,12 +790,11 @@ app.get('/api/staff/visits', requireSection('visitlog'), (req, res) => {
 });
 
 app.get('/api/staff/botwatch', requireSection('site', true), (req, res) => {
-  const kind = String(req.query.kind || '');
-  res.json({ alerts: botwatch.listAlerts(), unread: botwatch.unreadCount(), events: botwatch.listEvents(['command', 'ban', 'message', 'alert'].includes(kind) ? kind : '') });
+  res.json({ alerts: botwatch.listAlerts(), unread: botwatch.unreadCount(), events: botwatch.listEvents() });
 });
 
 app.post('/api/staff/botwatch/read', requireSection('site', true), (req, res) => {
-  botwatch.markRead();
+  botwatch.markRead(String((req.body || {}).botId || ''));
   res.json({ ok: true });
 });
 

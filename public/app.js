@@ -298,6 +298,8 @@
   async function renderAdmin() {
     try {
       const data = await api('/staff/bots');
+      let wd = null;
+      try { wd = await api('/staff/botwatch'); } catch (e) { wd = null; }
       el('adminEmpty').hidden = data.bots.length > 0;
       el('adminList').innerHTML = data.bots.map((bot) => {
         const rt = bot.runtime || {};
@@ -307,6 +309,7 @@
           statusPill(rt) + '</div>' +
           (rt.error ? '<div class="bot-error">' + esc(rt.error) + '</div>' : '') +
           (tok ? '<div class="token-box" dir="ltr"><code>' + esc(tok) + '</code><button class="btn ghost small" data-adm="copy" data-id="' + esc(bot.id) + '">' + esc(t('act.copy')) + '</button></div>' : '') +
+          botWatchHtml(bot.id, wd) +
           '<div class="bot-actions">' +
           (state.staff.owner ? '<button class="btn ghost small" data-adm="token" data-id="' + esc(bot.id) + '">' + esc(tok ? t('act.hideToken') : t('act.showToken')) + '</button>' : '') +
           '<button class="btn ghost small" data-adm="start" data-id="' + esc(bot.id) + '">' + esc(t('act.start')) + '</button>' +
@@ -334,6 +337,7 @@
   }
 
   async function adminAction(action, botId) {
+    if (action === 'readalerts') { try { await api('/staff/botwatch/read', { method: 'POST', body: { botId } }); renderAdmin(); } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); } return; }
     if (action === 'token') {
       if (state.revealed[botId]) { delete state.revealed[botId]; renderAdmin(); return; }
       try {
@@ -482,7 +486,7 @@
     if (state.page === 'welcome') renderWelcome();
     if (state.page === 'replies') renderReplies();
     if (state.page === 'settings') renderSettings();
-    if (state.page === 'staff-admin') { renderAdmin(); renderBotWatch(); }
+    if (state.page === 'staff-admin') renderAdmin();
     if (state.page === 'staff-visits') renderVisits();
     if (state.page === 'staff-accounts') renderAccounts();
     if (state.page === 'staff-perms') renderPerms();
@@ -978,10 +982,43 @@
 
   // ---------- ميزات جديدة: الترحيب، تخصيص الردود، الحساب، الشروط، نشاط البوتات ----------
   const L = (a, e) => (window.I18N && window.I18N.lang === 'en' ? e : a);
-  const VARS_HTML = () => '<div class="vars-card"><strong>' + esc(L('المتغيرات اللي تقدر تستخدمها:', 'Variables you can use:')) + '</strong>' +
-    '<div><code dir="ltr">{@user}</code> ' + esc(L('منشن للعضو', 'mentions the member')) + '</div>' +
-    '<div><code dir="ltr">{user}</code> ' + esc(L('اسم المستخدم بتاع العضو', "the member's username")) + '</div>' +
-    '<div><code dir="ltr">{Server}</code> ' + esc(L('اسم السيرفر', 'the server name')) + '</div></div>';
+  const VAR_DEFS = {
+    common: [
+      ['{@user}', 'منشن للعضو', 'Mentions the member'],
+      ['{user}', 'اسم المستخدم', 'Username'],
+      ['{name}', 'الاسم المعروض للعضو في السيرفر', 'Display name in the server'],
+      ['{id}', 'آيدي العضو', 'Member ID'],
+      ['{Server}', 'اسم السيرفر', 'Server name'],
+      ['{serverid}', 'آيدي السيرفر', 'Server ID'],
+      ['{membercount}', 'عدد أعضاء السيرفر', 'Server member count'],
+      ['{date}', 'تاريخ النهارده', "Today's date"],
+      ['{time}', 'الساعة دلوقتي (توقيت القاهرة)', 'Current time (Cairo)']
+    ],
+    welcome: [
+      ['{number}', 'ترتيب العضو (رقمه في السيرفر)', "Member's number (nth member)"],
+      ['{created}', 'تاريخ إنشاء حساب العضو', 'Account creation date']
+    ],
+    channel: [
+      ['{channel}', 'اسم الروم', 'Channel name'],
+      ['{#channel}', 'منشن للروم', 'Channel mention']
+    ],
+    cmd: [
+      ['{command}', 'اسم الأمر', 'Command name'],
+      ['{moderator}', 'اسم اللي نفّذ الأمر', 'Name of who ran the command'],
+      ['{@moderator}', 'منشن اللي نفّذ الأمر', 'Mention of who ran the command'],
+      ['{@target}', 'منشن العضو المستهدف (للأوامر اللي فيها عضو)', 'Mention of the target (commands with a member)'],
+      ['{target}', 'اسم العضو المستهدف', 'Target name'],
+      ['{targetid}', 'آيدي العضو المستهدف', 'Target ID'],
+      ['{reason}', 'السبب (لو الأمر فيه سبب)', 'Reason (if the command has one)'],
+      ['{amount}', 'الكمية/العدد (مثلا عدد الرسايل في clear)', 'Amount (e.g. messages count in clear)'],
+      ['{minutes}', 'المدة بالدقايق (في الميوت)', 'Minutes (timeout)']
+    ]
+  };
+  const VARS_HTML = (kind) => {
+    const defs = VAR_DEFS.common.concat(kind === 'cmd' ? VAR_DEFS.channel.concat(VAR_DEFS.cmd) : kind === 'dm' ? VAR_DEFS.welcome : VAR_DEFS.welcome.concat(VAR_DEFS.channel));
+    return '<div class="vars-card"><strong>' + esc(L('المتغيرات اللي تقدر تستخدمها:', 'Variables you can use:')) + '</strong>' +
+      defs.map((d) => '<div><code dir="ltr">' + esc(d[0]) + '</code> ' + esc(L(d[1], d[2])) + '</div>').join('') + '</div>';
+  };
   const noBotCard = () => '<div class="card"><p class="muted">' + esc(L('ضيف بوت الأول من «إضافة بوت».', 'Add a bot first from "Add bot".')) + '</p></div>';
 
   function setPageHtml(id, html) { el('page-' + id).innerHTML = html; }
@@ -1008,14 +1045,14 @@
       '<div class="field"><span>' + esc(L('نوع الترحيب', 'Welcome type')) + '</span>' +
       '<label class="chk-row"><input type="radio" name="wlMode" value="detailed"' + (w.mode === 'detailed' ? ' checked' : '') + ' /> <span>' + esc(L('رسالة مفصلة مخصصة + منشن للعضو (متتمسحش)', 'Custom detailed message + member mention (never deleted)')) + '</span></label>' +
       '<label class="chk-row"><input type="radio" name="wlMode" value="mention"' + (w.mode === 'mention' ? ' checked' : '') + ' /> <span>' + esc(L('منشن للعضو بس (بتتمسح تلقائي)', 'Mention only (auto-deleted)')) + '</span></label></div>' +
-      '<div class="field" id="wlMsgBox"><span>' + esc(L('رسالة الترحيب', 'Welcome message')) + '</span><textarea id="wlMsg" rows="4" maxlength="1500">' + esc(w.message) + '</textarea>' + VARS_HTML() + '</div>' +
+      '<div class="field" id="wlMsgBox"><span>' + esc(L('رسالة الترحيب', 'Welcome message')) + '</span><textarea id="wlMsg" rows="4" maxlength="1500">' + esc(w.message) + '</textarea>' + VARS_HTML('welcome') + '</div>' +
       '<div class="field" id="wlDelBox"><span>' + esc(L('تتمسح بعد (ثواني)', 'Delete after (seconds)')) + '</span><input type="number" id="wlDel" min="3" max="300" value="' + esc(w.deleteAfter) + '" /></div>' +
       '<div class="field"><span>' + esc(L('الرومات اللي يرحب فيها', 'Channels to welcome in')) + (ch.guild ? ' (' + esc(ch.guild) + ')' : '') + '</span>' +
       (chans || '<p class="muted">' + esc(ch.online ? L('مفيش رومات نصية.', 'No text channels.') : L('شغّل البوت الأول عشان تظهر الرومات.', 'Start the bot first to list channels.')) + '</p>') + '</div>' +
       chk('wlImg', w.image, L('إضافة صورة ترحيب (بشكل مشابه لـ ProBot) مع الرسالة', 'Attach a welcome image (ProBot style)')) + '</div>' +
       '<div class="card"><h3>' + esc(L('رسالة الترحيب في الخاص (DM)', 'Welcome DM')) + '</h3>' +
       chk('wlDm', w.dmEnabled, L('تفعيل رسالة الخاص', 'Enable DM')) +
-      '<div class="field"><span>' + esc(L('نص رسالة الخاص', 'DM text')) + '</span><textarea id="wlDmText" rows="4" maxlength="1500">' + esc(w.dmText) + '</textarea>' + VARS_HTML() + '</div>' +
+      '<div class="field"><span>' + esc(L('نص رسالة الخاص', 'DM text')) + '</span><textarea id="wlDmText" rows="4" maxlength="1500">' + esc(w.dmText) + '</textarea>' + VARS_HTML('dm') + '</div>' +
       chk('wlDmMention', w.dmMention, L('منشن للعضو في الرسالة', 'Mention the member in the DM')) +
       '</div><div class="ar-actions"><button class="btn primary" id="wlSave" type="button">' + esc(L('حفظ', 'Save')) + '</button></div>');
     const sync = () => {
@@ -1045,7 +1082,7 @@
     let data;
     try { data = await api('/bots/' + encodeURIComponent(bot.id) + '/replies'); } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); return; }
     setPageHtml('replies',
-      '<div class="card"><p class="muted">' + esc(L('اكتب الرد اللي عايزه لكل أمر. لو سيبت الخانة فاضية الأمر بيشتغل عادي.', 'Write a custom reply for each command. Leave empty to keep the default behavior.')) + '</p>' + VARS_HTML() + '</div>' +
+      '<div class="card"><p class="muted">' + esc(L('اكتب الرد اللي عايزه لكل أمر. لو سيبت الخانة فاضية الأمر بيشتغل عادي.', 'Write a custom reply for each command. Leave empty to keep the default behavior.')) + '</p>' + VARS_HTML('cmd') + '</div>' +
       (data.commands.length ? data.commands.map((c) => '<div class="card reply-row"><strong dir="ltr">' + esc(c.slash) + '</strong> <small class="muted">' + esc(L(c.description, c.descriptionEn) || '') + '</small>' +
         '<label class="field"><span>' + esc(L('الرد المخصص:', 'Custom reply:')) + '</span><textarea rows="2" maxlength="1500" data-rid="' + esc(c.id) + '">' + esc(c.reply) + '</textarea></label></div>').join('')
         : '<div class="card"><p class="muted">' + esc(L('مفيش أوامر مضافة لسه.', 'No commands added yet.')) + '</p></div>') +
@@ -1120,23 +1157,40 @@
   }
 
   // --- إدارة الموقع: نشاط البوتات والتنبيهات
-  const KIND_LABEL = () => ({ command: L('أمر', 'Command'), ban: L('حظر', 'Ban'), message: L('رسالة', 'Message'), alert: L('تنبيه', 'Alert') });
-  const fmtT = (ms) => new Date(ms).toLocaleString(window.I18N && window.I18N.lang === 'en' ? 'en-GB' : 'ar-EG');
-  async function renderBotWatch() {
-    const box = el('watchBox'); if (!box) return;
-    let d;
-    try { d = await api('/staff/botwatch'); } catch (err) { if (!err.unauthorized && !lockedOut(err)) { /* hidden for non-owner */ } box.innerHTML = ''; return; }
+  const fmtT = (ms) => new Date(ms).toLocaleString(window.I18N && window.I18N.lang === 'en' ? 'en-GB' : 'ar-EG', { timeZone: 'Africa/Cairo' });
+  const KIND_LABEL = () => ({ command: L('أمر', 'Command'), message: L('رسالة', 'Message'), dm: L('خاص', 'DM'), alert: L('تنبيه', 'Alert') });
+  const ALERT_LABEL = (a) => ({ ban: L('أوامر حظر جماعية', 'Mass ban commands'), kick: L('أوامر طرد جماعية', 'Mass kick commands'), message: L('رسايل جماعية من البوت', 'Mass messages sent by the bot'), dm: L('رسايل خاصة جماعية', 'Mass DMs sent by the bot') }[a.type] || a.label || a.type);
+  const kv = (o) => Object.entries(o || {}).map(([k, v]) => k + ' ×' + v).join('، ');
+  function alertHtml(a) {
+    const rows = [
+      [L('اللي حصل', 'What happened'), ALERT_LABEL(a) + ' — ' + a.count + ' ' + L('في', 'in') + ' ' + a.windowSec + ' ' + L('ثانية', 'sec')],
+      [L('السيرفر', 'Server'), a.guild],
+      [L('الوقت', 'When'), fmtT(a.from) + (a.to - a.from > 1000 ? ' → ' + fmtT(a.to) : '')]
+    ];
+    if (a.commands && Object.keys(a.commands).length) rows.push([L('الأمر', 'Command'), kv(a.commands)]);
+    if (a.actors && Object.keys(a.actors).length) rows.push([L('اللي نفّذ', 'Run by'), kv(a.actors)]);
+    if (a.channels && Object.keys(a.channels).length) rows.push([L('الرومات', 'Channels'), Object.entries(a.channels).map(([k, v]) => '#' + k + ' ×' + v).join('، ')]);
+    if (a.targets && a.targets.length) rows.push([L('المستهدفين', 'Targets'), a.targets.join('، ')]);
+    return '<div class="watch-alert' + (a.read ? '' : ' unread') + '">' + rows.map((r) => '<div><strong>' + esc(r[0]) + ':</strong> <span dir="auto">' + esc(r[1]) + '</span></div>').join('') + '</div>';
+  }
+  function eventHtml(e) {
     const kl = KIND_LABEL();
-    box.innerHTML = '<div class="card"><div class="page-head"><h3>' + esc(L('تنبيهات النشاط المشبوه', 'Suspicious activity alerts')) + (d.unread ? ' <span class="pill err">' + d.unread + '</span>' : '') + '</h3>' +
-      '<button class="btn ghost small" id="wReadAll" type="button">' + esc(L('تمت القراءة', 'Mark read')) + '</button></div>' +
-      '<p class="muted">' + esc(L('بيتبعتلك إيميل لما بوت يعمل حظر جماعي أو رسايل جماعية. السجل مش بيقرا رسايل الأعضاء.', 'You get an email when a bot does mass bans or mass messages. The log never reads members\' messages.')) + '</p>' +
-      (d.alerts.length ? d.alerts.map((a) => '<div class="watch-row alert' + (a.read ? '' : ' unread') + '"><div><strong>' + esc(a.bot) + '</strong> · ' + esc(a.text) + '<small class="muted"> · ' + esc(fmtT(a.t)) + '</small></div><button class="btn danger small" data-wstop="' + esc(a.botId) + '">' + esc(L('إيقاف البوت', 'Stop bot')) + '</button></div>').join('') : '<p class="muted">' + esc(L('مفيش تنبيهات.', 'No alerts.')) + '</p>') + '</div>' +
-      '<div class="card"><h3>' + esc(L('سجل نشاط البوتات', 'Bot activity log')) + '</h3><div class="watch-list">' +
-      (d.events.length ? d.events.slice(0, 80).map((e) => '<div class="watch-row"><span class="pill">' + esc(kl[e.kind] || e.kind) + '</span> <strong>' + esc(e.bot) + '</strong> <span dir="auto">' + esc(e.text) + '</span> <small class="muted">' + esc(fmtT(e.t)) + '</small></div>').join('') : '<p class="muted">' + esc(L('مفيش نشاط متسجل لسه.', 'No activity recorded yet.')) + '</p>') + '</div></div>';
-    el('wReadAll').addEventListener('click', async () => { await api('/staff/botwatch/read', { method: 'POST' }); renderBotWatch(); });
-    box.querySelectorAll('[data-wstop]').forEach((b) => b.addEventListener('click', async () => {
-      try { await api('/staff/bots/' + encodeURIComponent(b.dataset.wstop) + '/stop', { method: 'POST' }); toast(L('اتوقف البوت', 'Bot stopped'), 'ok'); refreshBots(true); } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
-    }));
+    let line;
+    if (e.kind === 'command') {
+      line = [e.command, e.target && (L('على', 'on') + ' ' + e.target), e.reason && (L('السبب', 'reason') + ': ' + e.reason), e.amount !== '' && e.amount !== undefined && ('= ' + e.amount), e.actor && (L('بواسطة', 'by') + ' ' + e.actor), e.guild && (L('في', 'in') + ' ' + e.guild + (e.channel ? ' #' + e.channel : ''))].filter(Boolean).join(' · ');
+    } else line = e.text || '';
+    return '<div class="watch-row"><span class="pill">' + esc(kl[e.kind] || e.kind) + '</span> <span dir="auto">' + esc(line) + '</span> <small class="muted">' + esc(fmtT(e.t)) + '</small></div>';
+  }
+  function botWatchHtml(botId, wd) {
+    if (!wd) return '';
+    const al = wd.alerts.filter((a) => a.botId === botId);
+    const ev = wd.events.filter((e) => e.botId === botId).slice(0, 40);
+    const unread = al.filter((a) => !a.read).length;
+    return '<div class="bot-watch"><div class="watch-head"><strong>' + esc(L('تنبيهات النشاط المشبوه', 'Suspicious activity alerts')) + '</strong>' + (unread ? ' <span class="pill err">' + unread + '</span>' : '') +
+      (unread ? ' <button class="btn ghost small" data-adm="readalerts" data-id="' + esc(botId) + '">' + esc(L('تمت القراءة', 'Mark read')) + '</button>' : '') + '</div>' +
+      (al.length ? al.slice(0, 10).map(alertHtml).join('') : '<p class="muted small">' + esc(L('مفيش تنبيهات.', 'No alerts.')) + '</p>') +
+      '<details class="watch-log"><summary>' + esc(L('سجل نشاط البوت', 'Bot activity log')) + ' (' + ev.length + ')</summary>' +
+      (ev.length ? ev.map(eventHtml).join('') : '<p class="muted small">' + esc(L('مفيش نشاط متسجل لسه.', 'No activity recorded yet.')) + '</p>') + '</details></div>';
   }
 
   function bindExtras() {

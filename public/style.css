@@ -706,3 +706,9 @@ textarea { resize: vertical; line-height: 1.6; }
 .watch-list { max-height: 360px; overflow-y: auto; }
 #watchBox .card { margin-bottom: 12px; }
 .card .field .chk-row input { width: 18px; padding: 0; }
+.bot-watch { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card-soft); }
+.watch-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.watch-alert { margin: 8px 0; padding: 8px 10px; border-radius: 10px; font-size: 13px; line-height: 1.7; border: 1px solid var(--line); }
+.watch-alert.unread { background: rgba(240, 90, 90, .1); border-color: rgba(240, 90, 90, .45); }
+.watch-log summary { cursor: pointer; font-weight: 700; margin-top: 8px; }
+.watch-log .watch-row { display: block; }
