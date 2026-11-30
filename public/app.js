@@ -10,7 +10,7 @@
   const el = (id) => document.getElementById(id);
   const PAGE_TITLES = {
     bots: 'nav.bots', add: 'nav.add', commands: 'nav.commands', status: 'nav.status',
-    devs: 'nav.devs', filter: 'nav.filter', autoreplies: 'nav.autoreplies', about: 'nav.about', 'staff-admin': 'nav.siteAdmin', 'staff-visits': 'nav.siteVisits', 'staff-accounts': 'nav.siteAccounts', 'staff-perms': 'nav.sitePerms', welcome: 'nav.welcome', replies: 'nav.replies', settings: 'nav.settings', radio: 'nav.radio'
+    plans: 'nav.plans', devs: 'nav.devs', filter: 'nav.filter', autoreplies: 'nav.autoreplies', about: 'nav.about', 'staff-admin': 'nav.siteAdmin', 'staff-visits': 'nav.siteVisits', 'staff-accounts': 'nav.siteAccounts', 'staff-perms': 'nav.sitePerms', welcome: 'nav.welcome', replies: 'nav.replies', settings: 'nav.settings', radio: 'nav.radio'
   };
 
   function esc(value) {
@@ -260,6 +260,74 @@
     } catch (err) { bot.enabledCommands = before; bot.commandCount = before.length; renderCommands(); if (!err.unauthorized) toast(err.message, 'err'); }
   }
 
+  // ---------- الخطط والإعلانات ----------
+  const PLAN_NAMES = { free: ['مجانية', 'Free'], starter: ['خطة الانطلاق', 'Starter'], premium: ['بريميوم', 'Premium'], owner: ['المالك', 'Owner'] };
+  const planName = (id) => (PLAN_NAMES[id] || PLAN_NAMES.free)[window.I18N.lang === 'ar' ? 0 : 1];
+  const myPlan = () => (state.sess && state.sess.plan) || { id: 'free', limits: { bots: 2, rules: 5, adMin: 5, status: false, text: false }, usage: { bots: 0, rules: 0 } };
+  async function refreshPlan() { try { state.sess.plan = (await api('/plans')).current; } catch (e) { /* ignore */ } }
+  function limitMsgHtml(msg) { return '<span>' + esc(msg) + '</span> <button type="button" class="btn primary small" data-goto-plans>' + esc(L('عرض الخطط', 'View plans')) + '</button>'; }
+
+  async function renderPlans() {
+    setPageHtml('plans', '<div class="card"><p class="muted">…</p></div>');
+    let data;
+    try { data = await api('/plans'); } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); return; }
+    state.sess.plan = data.current;
+    const cur = data.current;
+    const yes = (v) => v ? '✅' : '🔒';
+    const feats = (p) => [
+      L('عدد البوتات: ' + p.bots, 'Bots: ' + p.bots),
+      L('الردود التلقائية: ' + p.rules, 'Auto-replies: ' + p.rules),
+      p.adMin ? L('إعلان كل ' + p.adMin + ' دقائق', 'An ad every ' + p.adMin + ' minutes') : L('إعلان واحد فقط عند تسجيل الدخول', 'One ad only at login'),
+      yes(p.status) + ' ' + L('تغيير حالة الاتصال (متصل / خامل / غير مرئي)', 'Change online status'),
+      yes(p.text) + ' ' + L('تغيير الحالة المخصصة (النص)', 'Change custom text status')
+    ];
+    const req = cur.request;
+    const cards = data.plans.map((p) => {
+      const isCur = cur.id === p.id;
+      const isReq = req && req.plan === p.id;
+      const btn = isCur ? '<button class="btn ghost full" disabled>' + esc(L('خطتك الحالية', 'Your current plan')) + '</button>'
+        : cur.id === 'owner' ? ''
+        : isReq ? '<button class="btn ghost full" disabled>' + esc(L('تم إرسال طلبك', 'Request sent')) + '</button>'
+        : '<button class="btn primary full" data-plan-req="' + p.id + '">' + esc(p.price ? L('اشترك الآن', 'Subscribe') : L('العودة للمجانية', 'Switch to Free')) + '</button>';
+      return '<div class="card plan-card' + (isCur ? ' current' : '') + (p.id === 'premium' ? ' best' : '') + '">' +
+        '<h3>' + esc(planName(p.id)) + '</h3>' +
+        '<div class="plan-price">' + (p.price ? '$' + p.price + '<small>' + esc(L(' / شهرياً', ' / month')) + '</small>' : esc(L('مجاناً', 'Free')) + ' <small>$0</small>') + '</div>' +
+        '<ul class="plan-list">' + feats(p).map((f) => '<li>' + esc(f) + '</li>').join('') + '</ul>' + btn + '</div>';
+    }).join('');
+    setPageHtml('plans',
+      '<div class="card"><p>' + esc(L('خطتك الحالية: ', 'Current plan: ')) + '<strong>' + esc(planName(cur.id)) + '</strong> · ' + esc(L('البوتات ', 'Bots ')) + cur.usage.bots + '/' + (cur.limits.bots > 9999 ? '∞' : cur.limits.bots) + ' · ' + esc(L('الردود التلقائية ', 'Auto-replies ')) + cur.usage.rules + '/' + (cur.limits.rules > 9999 ? '∞' : cur.limits.rules) + '</p>' +
+      '<p class="muted small">' + esc(L('الدفع الإلكتروني غير مفعّل بعد. عند الضغط على «اشترك الآن» يصل طلبك إلى مالك الموقع، وسيفعّل لك الخطة بعد الاتفاق معك.', 'Online payment is not active yet. Subscribing sends a request to the site owner, who will activate your plan.')) + '</p>' +
+      (req ? '<p class="bot-error" style="border-color:rgba(255,200,87,.4);color:#ffc857">' + esc(L('طلبك قيد المراجعة: ', 'Your request is pending: ') + planName(req.plan)) + '</p>' : '') + '</div>' +
+      '<div class="plans-grid">' + cards + '</div>');
+  }
+
+  // ---- إعلانات (مكان مؤقت بدون شبكة إعلانات)
+  const ad = { timer: null, open: false, last: 0 };
+  function showAd() {
+    if (ad.open || document.hidden) return;
+    ad.open = true; ad.last = Date.now();
+    const box = document.createElement('div');
+    box.className = 'ad-overlay';
+    box.innerHTML = '<div class="ad-card"><small class="muted">' + esc(L('إعلان', 'Advertisement')) + '</small>' +
+      '<div class="ad-slot">' + esc(L('مساحة إعلانية', 'Ad space')) + '<br><small>728 × 250</small></div>' +
+      '<button type="button" class="btn primary" id="adClose" disabled>' + esc(L('إغلاق بعد 5', 'Close in 5')) + '</button>' +
+      '<p class="muted small">' + esc(L('الخطط المدفوعة تقلل الإعلانات.', 'Paid plans show fewer ads.')) + ' <a href="#" id="adPlans">' + esc(L('عرض الخطط', 'View plans')) + '</a></p></div>';
+    document.body.appendChild(box);
+    let n = 5; const b = box.querySelector('#adClose');
+    const iv = setInterval(() => { n -= 1; if (n > 0) b.textContent = L('إغلاق بعد ' + n, 'Close in ' + n); else { clearInterval(iv); b.disabled = false; b.textContent = L('إغلاق', 'Close'); } }, 1000);
+    const close = () => { clearInterval(iv); box.remove(); ad.open = false; ad.last = Date.now(); };
+    b.addEventListener('click', close);
+    box.querySelector('#adPlans').addEventListener('click', (e) => { e.preventDefault(); if (!b.disabled) { close(); goPage('plans'); } });
+  }
+  function startAds() {
+    if (ad.timer) clearInterval(ad.timer);
+    const lim = myPlan().limits;
+    if (lim.adMin < 0) return; // المالك بدون إعلانات
+    if (!sessionStorage.getItem('adLogin')) { sessionStorage.setItem('adLogin', '1'); setTimeout(showAd, 2500); }
+    if (lim.adMin > 0) ad.timer = setInterval(() => { if (!ad.open && Date.now() - ad.last >= lim.adMin * 60000) showAd(); }, 15000);
+    ad.last = Date.now();
+  }
+
   // ---------- status page ----------
   function renderPresence() {
     const bot = selectedBot();
@@ -268,13 +336,15 @@
     if (!bot) return;
     if (card.dataset.bot === bot.id && card.firstChild) return;
     card.dataset.bot = bot.id;
+    const lim = myPlan().limits;
     const p = bot.presence || { status: 'online', text: '' };
     const opts = [['online', '#23a55a', L('متصل', 'Online')], ['idle', '#f0b232', L('خامل', 'Idle')], ['dnd', '#f23f43', L('الرجاء عدم الإزعاج', 'Do Not Disturb')], ['invisible', '#80848e', L('غير مرئي', 'Invisible')]];
     card.innerHTML = '<h3>' + esc(L('حالة الاتصال', 'Online Status')) + '</h3><div class="pres-list">' +
-      opts.map((o) => '<label class="pres-row"><span class="pres-dot" style="background:' + o[1] + '"></span><span class="pres-name">' + esc(o[2]) + '</span><input type="radio" name="presStatus" value="' + o[0] + '"' + (p.status === o[0] ? ' checked' : '') + ' /></label>').join('') + '</div>' +
-      '<div class="pres-custom"><span class="pres-smile">☺</span><input type="text" id="presText" maxlength="128" placeholder="' + esc(L('حدّد حالة مخصصة', 'Set a custom status')) + '" value="' + esc(p.text || '') + '" />' +
-      '<button class="btn primary small" id="presSave" type="button">' + esc(L('حفظ', 'Save')) + '</button></div>' +
+      opts.map((o) => '<label class="pres-row"><span class="pres-dot" style="background:' + o[1] + '"></span><span class="pres-name">' + esc(o[2]) + '</span><input type="radio" name="presStatus" value="' + o[0] + '"' + (p.status === o[0] ? ' checked' : '') + '' + (lim.status ? '' : ' disabled') + ' /></label>').join('') + '</div>' +
+      '<div class="pres-custom"><span class="pres-smile">☺</span><input type="text" id="presText" maxlength="128" placeholder="' + esc(L('حدّد حالة مخصصة', 'Set a custom status')) + '" value="' + esc(p.text || '') + '"' + (lim.text ? '' : ' disabled') + ' />' +
+      '<button class="btn primary small" id="presSave" type="button"' + (lim.status || lim.text ? '' : ' disabled') + '>' + esc(L('حفظ', 'Save')) + '</button></div>' +
       '<div class="pres-emojis">' + ['😀', '😎', '🔥', '💤', '🎧', '🎮', '❤️', '✨'].map((e) => '<button type="button" class="btn ghost small pres-emo" data-e="' + e + '">' + e + '</button>').join('') + '</div>' +
+      (lim.status && lim.text ? '' : '<p class="bot-error" style="border-color:rgba(255,200,87,.4);color:#ffc857">🔒 ' + esc(lim.status ? L('الحالة المخصصة (النص) متاحة في خطة بريميوم فقط.', 'The custom text status is available on Premium only.') : L('تغيير حالة الاتصال والحالة المخصصة غير متاح في خطتك.', 'Changing the online and custom status is not available on your plan.')) + ' <button type="button" class="btn primary small" data-goto-plans>' + esc(L('عرض الخطط', 'View plans')) + '</button></p>') +
       '<p class="muted small">' + esc(L('تظهر الحالة المخصصة كنص مع الرموز التعبيرية. تُطبَّق فوراً على البوت إن كان متصلاً.', 'The custom status shows as text with emoji. It applies immediately while the bot is online.')) + '</p>';
     const save = async (status) => {
       const text = document.getElementById('presText').value;
@@ -282,7 +352,7 @@
         const r = await api('/bots/' + encodeURIComponent(bot.id) + '/presence', { method: 'PUT', body: { status, text } });
         bot.presence = r.presence;
         toast(r.applied ? L('تم تحديث الحالة', 'Status updated') : L('تم الحفظ، وستُطبَّق عند تشغيل البوت', 'Saved, it will apply when the bot is running'), 'ok');
-      } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
+      } catch (err) { if (!err.unauthorized) { toast(err.message, 'err'); card.dataset.bot = ''; renderPresence(); } }
     };
     card.querySelectorAll('input[name=presStatus]').forEach((r) => r.addEventListener('change', () => save(r.value)));
     el('presSave').addEventListener('click', () => save((card.querySelector('input[name=presStatus]:checked') || {}).value || 'online'));
@@ -427,8 +497,10 @@
       el('accountsList').innerHTML = data.accounts.map((a) => {
         const em = state.acct.emails[a.id]; const tp = state.acct.temps[a.id];
         const badge = a.banned ? '<span class="acct-badge" style="background:rgba(255,95,109,.2);color:#ff5f6d">' + esc(t('staff.banned')) + '</span>' : a.isOwner ? '<span class="acct-badge">' + esc(t('staff.owner')) + '</span>' : a.isAdmin ? '<span class="acct-badge">' + esc(t('staff.admin')) + '</span>' : '';
+        const planSel = data.owner && !a.isOwner ? '<div class="field" style="margin:8px 0"><span class="muted small">' + esc(L('الخطة', 'Plan')) + '</span><select data-plan-for="' + esc(a.id) + '">' + ['free', 'starter', 'premium'].map((p) => '<option value="' + p + '"' + ((a.plan || 'free') === p ? ' selected' : '') + '>' + esc(planName(p)) + '</option>').join('') + '</select></div>' : '';
+        const reqBox = a.planRequest ? '<div class="bot-error" style="border-color:rgba(255,200,87,.4);color:#ffc857">' + esc(L('طلب ترقية: ', 'Upgrade request: ') + planName(a.planRequest.plan)) + (data.owner ? ' <button class="btn primary small" data-acc="plan-approve" data-id="' + esc(a.id) + '" data-plan="' + esc(a.planRequest.plan) + '">' + esc(L('تفعيل', 'Approve')) + '</button> <button class="btn ghost small" data-acc="plan-dismiss" data-id="' + esc(a.id) + '">' + esc(L('رفض', 'Dismiss')) + '</button>' : '') + '</div>' : '';
         const b = (act, label, cls) => '<button class="btn ' + (cls || 'ghost') + ' small" data-acc="' + act + '" data-id="' + esc(a.id) + '" data-name="' + esc(a.username) + '">' + esc(label) + '</button>';
-        return '<div class="card admin-row"><div class="admin-head"><div class="bot-meta"><strong>' + esc(a.username) + ' ' + badge + '</strong><small>' + esc(t('staff.bots', { n: a.botCount, m: a.running })) + ' · ' + esc(fmtDateTime(a.createdAt)) + '</small></div></div>' +
+        return '<div class="card admin-row"><div class="admin-head"><div class="bot-meta"><strong>' + esc(a.username) + ' ' + badge + '</strong><small>' + esc(t('staff.bots', { n: a.botCount, m: a.running })) + ' · ' + esc(fmtDateTime(a.createdAt)) + ' · ' + esc(planName(a.isOwner ? 'owner' : (a.plan || 'free'))) + '</small></div></div>' + reqBox + planSel +
           (em ? '<div class="token-box" dir="ltr"><code>' + esc(em) + '</code></div>' : '') +
           (tp ? '<div class="token-box" dir="ltr"><span class="lbl">' + esc(t('staff.tempPass')) + '</span><code>' + esc(tp) + '</code><button class="btn ghost small" data-acc="copytmp" data-id="' + esc(a.id) + '">' + esc(t('act.copy')) + '</button></div>' : '') +
           (a.isOwner ? '' : '<div class="bot-actions">' +
@@ -442,7 +514,7 @@
     }
   }
 
-  async function accountAction(act, id, name) {
+  async function accountAction(act, id, name, planArg) {
     try {
       if (act === 'email') {
         if (state.acct.emails[id]) delete state.acct.emails[id];
@@ -457,6 +529,11 @@
         if (!window.confirm(t('staff.confirmStopBots', { name }))) return;
         const r = await api('/staff/accounts/' + encodeURIComponent(id) + '/stop-bots', { method: 'POST' });
         toast(t('staff.stoppedN', { n: r.stopped }), 'ok');
+      } else if (act === 'plan-approve') {
+        await api('/staff/accounts/' + encodeURIComponent(id) + '/plan', { method: 'POST', body: { plan: planArg } });
+        toast(L('تم تفعيل الخطة', 'Plan activated'), 'ok');
+      } else if (act === 'plan-dismiss') {
+        await api('/staff/accounts/' + encodeURIComponent(id) + '/plan-dismiss', { method: 'POST' });
       } else if (act === 'ban' || act === 'unban') {
         if (!window.confirm(t(act === 'ban' ? 'staff.confirmBan' : 'staff.confirmUnban', { name }))) return;
         await api('/staff/accounts/' + encodeURIComponent(id) + '/' + act, { method: 'POST' });
@@ -540,6 +617,7 @@
     if (state.page === 'filter') renderFilters(true);
     if (state.page === 'autoreplies') renderAutoReplies(true);
     if (state.page === 'about') renderAbout();
+    if (state.page === 'plans') renderPlans();
     if (state.page === 'welcome') renderWelcome();
     if (state.page === 'replies') renderReplies();
     if (state.page === 'settings') renderSettings();
@@ -623,14 +701,14 @@
       el('addedCard').innerHTML = avatarHtml(bot) + '<div class="bot-meta"><strong>' + esc(bot.displayName || bot.username) + '</strong><small>@' + esc(bot.username) + ' · ' + esc(statusLabel(bot.runtime && bot.runtime.status)) + '</small></div>';
       el('addedCard').hidden = false;
       state.selectedId = bot.id;
-      await refreshBots(true);
+      await refreshBots(true); refreshPlan();
       const rt = bot.runtime || {};
       if (rt.status === 'error') toast(rt.error || t('add.addedNotRunning'), 'err');
       else toast(t('add.ok'), 'ok');
       const picking = rt.status === 'online' ? await offerMainPick(bot) : false;
       if (!picking) setTimeout(() => goPage('bots'), 1400);
     } catch (err) {
-      if (!err.unauthorized) el('addError').textContent = err.message;
+      if (!err.unauthorized) { if (err.code === 'plan_limit') el('addError').innerHTML = limitMsgHtml(err.message); else el('addError').textContent = err.message; }
     } finally {
       button.disabled = false;
       button.textContent = t('add.btn');
@@ -1012,7 +1090,18 @@
     // staff
     el('accountsList').addEventListener('click', (event) => {
       const b = event.target.closest('button[data-acc]');
-      if (b) accountAction(b.dataset.acc, b.dataset.id, b.dataset.name);
+      if (b) accountAction(b.dataset.acc, b.dataset.id, b.dataset.name, b.dataset.plan);
+    });
+    el('accountsList').addEventListener('change', async (event) => {
+      const s = event.target.closest('select[data-plan-for]');
+      if (!s) return;
+      try { await api('/staff/accounts/' + encodeURIComponent(s.dataset.planFor) + '/plan', { method: 'POST', body: { plan: s.value } }); toast(L('تم تغيير الخطة', 'Plan updated'), 'ok'); } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
+      renderAccounts();
+    });
+    document.addEventListener('click', (event) => {
+      if (event.target.closest('[data-goto-plans]')) goPage('plans');
+      const r = event.target.closest('[data-plan-req]');
+      if (r) { r.disabled = true; api('/plans/request', { method: 'POST', body: { plan: r.dataset.planReq } }).then(() => { toast(L('تم إرسال طلبك إلى المالك', 'Request sent to the owner'), 'ok'); renderPlans(); }).catch((err) => { r.disabled = false; if (!err.unauthorized) toast(err.message, 'err'); }); }
     });
     el('accountsRefresh').addEventListener('click', renderAccounts);
     document.querySelector('#page-staff-perms').addEventListener('click', (event) => {
@@ -1335,6 +1424,7 @@
     if (!state.sess.termsAccepted) await showTerms();
     drawAcct();
     await Promise.all([refreshStaffState(), refreshBots(true)]);
+    startAds();
     await goPage('bots');
     startPolling();
   }

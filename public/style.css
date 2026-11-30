@@ -749,3 +749,15 @@ textarea { resize: vertical; line-height: 1.6; }
 .pres-smile { font-size: 1.4rem; color: var(--muted); }
 .pres-custom input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--text); font: inherit; padding: 8px 4px; }
 .pres-emojis { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+
+.plans-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-top: 14px; }
+.plan-card h3 { margin: 0 0 6px; }
+.plan-card.current { border: 2px solid var(--brand); }
+.plan-card.best { box-shadow: 0 0 0 1px rgba(255, 200, 87, .5), 0 8px 30px rgba(255, 200, 87, .08); }
+.plan-price { font-size: 1.9rem; font-weight: 800; margin: 6px 0 12px; }
+.plan-price small { font-size: .85rem; font-weight: 600; color: var(--muted); }
+.plan-list { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 10px; }
+.plan-list li { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.ad-overlay { position: fixed; inset: 0; z-index: 9999; background: rgba(5, 8, 16, .78); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.ad-card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px; width: min(560px, 100%); text-align: center; display: grid; gap: 12px; }
+.ad-slot { background: repeating-linear-gradient(45deg, var(--card-in), var(--card-in) 10px, var(--card-soft) 10px, var(--card-soft) 20px); border: 1px dashed var(--line); border-radius: 12px; min-height: 160px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); font-weight: 700; }

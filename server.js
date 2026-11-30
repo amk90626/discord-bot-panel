@@ -8,6 +8,7 @@ const { BotManager, validateToken } = require('./lib/botManager');
 const catalog = require('./lib/catalog');
 const staff = require('./lib/staff');
 const accounts = require('./lib/accounts');
+const plans = require('./lib/plans');
 const activity = require('./lib/activity');
 const botwatch = require('./lib/botwatch');
 const fs = require('fs');
@@ -19,6 +20,7 @@ const SESSION_SECRET = store.deriveSecret('session');
 
 const app = express();
 const manager = new BotManager();
+manager.presenceFor = (bot) => plans.clampPresence(bot && bot.presence, limitsOf(bot && bot.ownerId ? bot.ownerId : 'legacy'));
 
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '256kb' }));
@@ -103,6 +105,14 @@ function ownerEmail() {
   try { return accounts.normEmail(fs.readFileSync(path.join(store.DATA_DIR, 'legacy-owner.txt'), 'utf8')); } catch (e) { return ''; }
 }
 const actorName = (req) => { const u = accounts.byId(req.uid); return u ? u.username : '?'; };
+const limitsOf = (uid) => { const u = uid === 'legacy' ? null : accounts.byId(uid); return plans.limitsFor(u, isOwner(u)); };
+function planInfo(uid) {
+  const u = uid === 'legacy' ? null : accounts.byId(uid);
+  const lim = plans.limitsFor(u, isOwner(u));
+  const db = store.readDb();
+  const mine = db.bots.filter((b) => ownerOf(b) === uid);
+  return { id: lim.id, limits: { bots: lim.bots, rules: lim.rules, adMin: lim.adMin, status: lim.status, text: lim.text }, usage: { bots: mine.length, rules: mine.reduce((n, b) => n + (Array.isArray(b.autoReplies) ? b.autoReplies.length : 0), 0) }, request: u && u.planRequest ? u.planRequest : null };
+}
 function isOwner(u) { return !!(u && u.email && u.email === ownerEmail()); }
 
 const ownerOf = (bot) => bot.ownerId || 'legacy';
@@ -145,7 +155,7 @@ function publicBot(bot) {
     enabledCommands: Array.isArray(bot.enabledCommands) ? bot.enabledCommands : [],
     mainGuildId: bot.mainGuildId || null,
     lang: bot.lang === 'en' ? 'en' : 'ar',
-    presence: { status: (bot.presence && bot.presence.status) || 'online', text: (bot.presence && bot.presence.text) || '' },
+    presence: plans.clampPresence(bot.presence, limitsOf(ownerOf(bot))),
     filterCount: Array.isArray(bot.filters) ? bot.filters.length : 0,
     autoReplyCount: Array.isArray(bot.autoReplies) ? bot.autoReplies.length : 0,
     commandCount: Array.isArray(bot.enabledCommands) ? bot.enabledCommands.length : 0,
@@ -242,7 +252,7 @@ app.use('/api', (req, res, next) => {
 app.get('/api/session', (req, res) => {
   const u = req.uid === 'legacy' ? null : accounts.byId(req.uid);
   if (u) staff.tagVisit(req, u.id, u.username);
-  res.json({ ok: true, legacy: req.uid === 'legacy', username: u ? u.username : null, email: u ? u.email : null, owner: isOwner(u), banned: !!(u && u.banned), mustChange: !!(u && u.mustChange), termsAccepted: u ? !!u.termsAt : legacyTerms(), avatar: u && u.avatarAt ? '/avatars/' + u.id + '.jpg?v=' + u.avatarAt : null });
+  res.json({ ok: true, legacy: req.uid === 'legacy', username: u ? u.username : null, email: u ? u.email : null, owner: isOwner(u), banned: !!(u && u.banned), mustChange: !!(u && u.mustChange), termsAccepted: u ? !!u.termsAt : legacyTerms(), plan: planInfo(req.uid), avatar: u && u.avatarAt ? '/avatars/' + u.id + '.jpg?v=' + u.avatarAt : null });
 });
 
 const LEGACY_TERMS = path.join(store.DATA_DIR, 'legacy-terms.txt');
@@ -377,6 +387,11 @@ app.post('/api/bots', async (req, res) => {
   const chosenLang = body.lang === 'en' ? 'en' : 'ar';
   let bot = db.bots.find((b) => b.id === identity.id);
   if (bot && ownerOf(bot) !== req.uid) return res.status(409).json({ error: 'هذا البوت مضاف بالفعل على حساب آخر.' });
+  if (!bot) {
+    const lim = limitsOf(req.uid);
+    const have = db.bots.filter((b) => ownerOf(b) === req.uid).length;
+    if (have >= lim.bots) return res.status(403).json({ error: 'وصلت إلى الحد الأقصى لعدد البوتات في خطتك (' + lim.bots + '). رقِّ خطتك لإضافة المزيد.', code: 'plan_limit', limit: lim.bots });
+  }
   if (bot) {
     bot.tokenEnc = store.encrypt(token);
     bot.tokenHint = token.slice(-4);
@@ -500,6 +515,9 @@ app.put('/api/bots/:id/autoreplies', async (req, res) => {
   if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   let rules;
   try { rules = cleanRules((req.body || {}).rules); } catch (err) { return res.status(400).json({ error: err.message }); }
+  const lim = limitsOf(ownerOf(bot));
+  const others = db.bots.filter((b) => ownerOf(b) === ownerOf(bot) && b.id !== bot.id).reduce((n, b) => n + (Array.isArray(b.autoReplies) ? b.autoReplies.length : 0), 0);
+  if (others + rules.length > lim.rules) return res.status(403).json({ error: 'وصلت إلى الحد الأقصى للردود التلقائية في خطتك (' + lim.rules + '). رقِّ خطتك لإضافة المزيد.', code: 'plan_limit', limit: lim.rules });
   bot.autoReplies = rules;
   store.writeDb(db);
   manager.log(bot.id, 'info', 'auto replies saved: ' + rules.length + ' rule(s)');
@@ -645,6 +663,10 @@ app.put('/api/bots/:id/presence', (req, res) => {
   const b = req.body || {};
   const status = ['online', 'idle', 'dnd', 'invisible'].includes(b.status) ? b.status : 'online';
   const text = String(b.text || '').trim().slice(0, 128);
+  const lim = limitsOf(ownerOf(bot));
+  const cur = plans.clampPresence(bot.presence, lim);
+  if (status !== cur.status && !lim.status) return res.status(403).json({ error: 'تغيير حالة الاتصال غير متاح في خطتك. رقِّ خطتك لاستخدامه.', code: 'plan_limit' });
+  if (text !== ((bot.presence && bot.presence.text) || '') && !lim.text) return res.status(403).json({ error: 'الحالة المخصصة متاحة في خطة بريميوم فقط.', code: 'plan_limit' });
   bot.presence = { status, text };
   store.writeDb(db);
   const applied = manager.applyPresence(bot.id, bot);
@@ -855,7 +877,7 @@ app.get('/api/staff/accounts', requireSection('accounts'), (req, res) => {
     owner: me,
     accounts: accounts.listUsers().map((u) => {
       const mine = bots.filter((b) => b.ownerId === u.id);
-      return { id: u.id, banned: u.banned, username: u.username, createdAt: u.createdAt, isOwner: isOwner(accounts.byId(u.id)), isAdmin: u.perms.length > 0, botCount: mine.length, running: mine.filter(isRunning).length, mustChange: u.mustChange };
+      return { id: u.id, plan: u.plan, planRequest: u.planRequest, banned: u.banned, username: u.username, createdAt: u.createdAt, isOwner: isOwner(accounts.byId(u.id)), isAdmin: u.perms.length > 0, botCount: mine.length, running: mine.filter(isRunning).length, mustChange: u.mustChange };
     })
   });
 });
@@ -868,6 +890,34 @@ function targetUser(req, res) {
   if (!me && Array.isArray(u.perms) && u.perms.length) { res.status(403).json({ error: 'للمالك بس' }); return null; }
   return u;
 }
+
+app.get('/api/plans', (req, res) => {
+  res.json({ plans: Object.values(plans.PLANS), current: planInfo(req.uid) });
+});
+app.post('/api/plans/request', (req, res) => {
+  const u = needUser(req, res); if (!u) return;
+  const p = String((req.body || {}).plan || '');
+  if (!plans.IDS.includes(p) || p === (u.plan || 'free')) return res.status(400).json({ error: 'اختر خطة مختلفة عن خطتك الحالية' });
+  accounts.setFlag(u.id, 'planRequest', { plan: p, at: Date.now() });
+  activity.log(u.username, 'plan_request', u.username, p);
+  res.json({ ok: true, request: { plan: p } });
+});
+app.post('/api/staff/accounts/:id/plan', requireSection('accounts', true), (req, res) => {
+  const u = targetUser(req, res); if (!u) return;
+  const p = String((req.body || {}).plan || '');
+  if (!plans.IDS.includes(p)) return res.status(400).json({ error: 'خطة غير صحيحة' });
+  accounts.setFlag(u.id, 'plan', p === 'free' ? null : p);
+  accounts.setFlag(u.id, 'planRequest', null);
+  activity.log(actorName(req), 'plan_set', u.username, p);
+  // طبّق الحالة فوراً على بوتات الحساب
+  for (const b of store.readDb().bots) if (b.ownerId === u.id) manager.applyPresence(b.id, b);
+  res.json({ ok: true });
+});
+app.post('/api/staff/accounts/:id/plan-dismiss', requireSection('accounts', true), (req, res) => {
+  const u = targetUser(req, res); if (!u) return;
+  accounts.setFlag(u.id, 'planRequest', null);
+  res.json({ ok: true });
+});
 
 app.post('/api/staff/accounts/:id/stop-bots', requireSection('accounts'), (req, res) => {
   const u = targetUser(req, res); if (!u) return;
