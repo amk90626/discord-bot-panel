@@ -6,9 +6,9 @@
   <title>لوحة بوتات ديسكورد</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <script>try{var th=localStorage.getItem("bp_theme");if(th)document.documentElement.setAttribute("data-theme",th)}catch(e){}</script>
-  <link rel="stylesheet" href="/style.css?v=20261130a" />
+  <link rel="stylesheet" href="/style.css?v=20261130b" />
 </head>
 <body>
   <div class="login-screen" id="loginScreen">
@@ -38,9 +38,9 @@
         <button class="btn ghost full" type="button" id="vBack" data-i18n="auth.back">رجوع</button>
       </form>
       <form class="auth-form" id="formForgot" hidden>
-        <p class="muted" data-i18n="auth.forgotHint">اكتب الإيميل بتاع حسابك وهنبعتلك كود من 6 أرقام.</p>
+        <p class="muted" data-i18n="auth.forgotHint">اكتب البريد الإلكتروني الخاص بحسابك وسنرسل لك رمزاً من 6 أرقام.</p>
         <label class="field"><span data-i18n="auth.email">الإيميل</span><input type="email" id="fgEmail" dir="ltr" autocomplete="email" required /></label>
-        <button class="btn primary full" type="submit" id="fgBtn" data-i18n="auth.sendCode">ابعت الكود</button>
+        <button class="btn primary full" type="submit" id="fgBtn" data-i18n="auth.sendCode">إرسال الرمز</button>
         <button class="btn ghost full" type="button" id="fgBack" data-i18n="auth.back">رجوع</button>
       </form>
       <form class="auth-form" id="formReset" hidden>
@@ -56,7 +56,7 @@
         <button class="btn primary full" type="submit" data-i18n="auth.saveContinue">حفظ ومتابعة</button>
       </form>
       <form class="auth-form" id="formOwner" hidden>
-        <p class="muted" data-i18n="login.hint">ادخل كلمة سر اللوحة عشان تكمل.</p>
+        <p class="muted" data-i18n="login.hint">أدخل كلمة سر اللوحة للمتابعة.</p>
         <label class="field"><span data-i18n="login.password">كلمة السر</span><input type="password" id="passwordInput" autocomplete="current-password" required /></label>
         <button class="btn primary full" type="submit" data-i18n="login.submit">دخول</button>
         <button class="btn ghost full" type="button" id="ownBack" data-i18n="auth.back">رجوع</button>
@@ -148,8 +148,8 @@
         <div class="bot-grid" id="botGrid"></div>
         <div class="empty" id="botsEmpty" hidden>
           <div class="empty-ico">🤖</div>
-          <h4 data-i18n="bots.emptyTitle">لسه مفيش بوتات</h4>
-          <p class="muted" data-i18n="bots.emptySub">ضيف أول بوت بالتوكن بتاعه، وهتلاقيه شغال في ثواني.</p>
+          <h4 data-i18n="bots.emptyTitle">لا توجد بوتات بعد</h4>
+          <p class="muted" data-i18n="bots.emptySub">أضف أول بوت باستخدام التوكن الخاص به، وسيعمل خلال ثوانٍ.</p>
           <button class="btn primary" data-goto="add" type="button" data-i18n="bots.addShort">إضافة بوت</button>
         </div>
       </section>
@@ -158,7 +158,7 @@
       <section class="page" id="page-add" hidden>
         <div class="card narrow">
           <h3 data-i18n="add.heading">إضافة بوت جديد</h3>
-          <p class="muted" data-i18n="add.sub">هات التوكن من Discord Developer Portal ← تطبيقك ← Bot ← Reset Token.</p>
+          <p class="muted" data-i18n="add.sub">احصل على التوكن من Discord Developer Portal ← تطبيقك ← Bot ← Reset Token.</p>
           <label class="field">
             <span data-i18n="add.token">توكن البوت</span>
             <div class="input-row">
@@ -180,7 +180,7 @@
       <!-- إضافة أوامر للبوت -->
       <section class="page" id="page-commands" hidden>
         <div class="card" id="cmdEmptyBots">
-          <p class="muted" data-i18n="commands.noBot">ضيف بوت الأول من «إضافة بوت» عشان تضيف له أوامر.</p>
+          <p class="muted" data-i18n="commands.noBot">أضف بوتاً أولاً من «إضافة بوت» لكي تضيف له أوامر.</p>
         </div>
         <div id="cmdBody" hidden>
           <div class="card">
@@ -188,9 +188,9 @@
               <div class="bot-mini" id="cmdBotMini"></div>
               <span class="chip" id="cmdEnabledCount"></span>
             </div>
-            <p class="muted small" data-i18n="commands.intro">اختار أمر من القوائم تحت وهيتضاف للبوت فعليًا كأمر سلاش (/). تقدر تشيله في أي وقت.</p>
+            <p class="muted small" data-i18n="commands.intro">اختر أمراً من القوائم أدناه وسيُضاف إلى البوت فعلياً كأمر سلاش (/). يمكنك إزالته في أي وقت.</p>
             <div class="invite-box">
-              <span class="muted small" data-i18n="commands.inviteLabel">لو الأوامر مش بتظهر في السيرفر، ادخل من اللينك ده وأضف البوت تاني (فيه صلاحية الأوامر):</span>
+              <span class="muted small" data-i18n="commands.inviteLabel">إذا لم تظهر الأوامر في السيرفر، ادخل من هذا الرابط وأضف البوت مرة أخرى (يتضمن صلاحية الأوامر):</span>
               <input id="inviteLink" readonly dir="ltr" />
             </div>
             <div class="status-line" id="cmdSyncNote"></div>
@@ -202,11 +202,11 @@
       <!-- الردود التلقائية -->
       <section class="page" id="page-autoreplies" hidden>
         <div class="card" id="arEmptyBots">
-          <p class="muted" data-i18n="commands.noBotStatus">ضيف بوت الأول من «إضافة بوت» عشان تشوف حالته.</p>
+          <p class="muted" data-i18n="commands.noBotStatus">أضف بوتاً أولاً من «إضافة بوت» لكي ترى حالته.</p>
         </div>
         <div id="arBody" hidden>
           <div class="card">
-            <p class="muted" data-i18n="ar.intro">اكتب كلمة أو جملة والبوت يرد عليها تلقائي. تقدر تعمل أكتر من قاعدة.</p>
+            <p class="muted" data-i18n="ar.intro">اكتب كلمة أو جملة وسيرد عليها البوت تلقائياً. يمكنك إضافة أكثر من قاعدة، وتعمل أول قاعدة مطابقة.</p>
             <div class="bot-error ar-warn" id="arWarn" hidden></div>
             <div id="arRules"></div>
             <div class="ar-actions">
@@ -220,7 +220,7 @@
       <!-- الحماية والفلتر -->
       <section class="page" id="page-filter" hidden>
         <div class="card" id="flEmptyBots">
-          <p class="muted" data-i18n="commands.noBotStatus">ضيف بوت الأول.</p>
+          <p class="muted" data-i18n="commands.noBotStatus">أضف بوتاً أولاً من «إضافة بوت» لكي ترى حالته.</p>
         </div>
         <div id="flBody" hidden>
           <div class="card">
@@ -253,7 +253,7 @@
       <!-- حالة البوت -->
       <section class="page" id="page-status" hidden>
         <div class="card" id="statusEmptyBots">
-          <p class="muted" data-i18n="commands.noBotStatus">ضيف بوت الأول من «إضافة بوت» عشان تشوف حالته.</p>
+          <p class="muted" data-i18n="commands.noBotStatus">أضف بوتاً أولاً من «إضافة بوت» لكي ترى حالته.</p>
         </div>
         <div id="statusBody" hidden>
           <div class="card">
@@ -294,7 +294,7 @@
                 <button class="btn ghost small" id="logsClear" type="button" data-i18n="logs.clear">مسح السجل</button>
               </div>
             </div>
-            <p class="muted small" data-i18n="logs.hint">آخر الأحداث والأخطاء. لو في مشكلة، صوّر الصفحة دي وابعتها.</p>
+            <p class="muted small" data-i18n="logs.hint">آخر الأحداث والأخطاء. إذا واجهتك مشكلة، صوّر هذه الصفحة وأرسلها.</p>
             <div class="log-list" id="logList"></div>
           </div>
         </div>
@@ -327,7 +327,7 @@
           </div>
         </div>
         <div class="admin-list" id="adminList"></div>
-        <div class="empty small" id="adminEmpty" hidden><p class="muted" data-i18n="staff.noBots">مفيش بوتات.</p></div>
+        <div class="empty small" id="adminEmpty" hidden><p class="muted" data-i18n="staff.noBots">لا توجد بوتات.</p></div>
       </section>
 
       <!-- زيارات الموقع -->
@@ -364,7 +364,7 @@
         <div class="page-head">
           <div>
             <h3 data-i18n="staff.permsHeading">إدارة صلاحيات</h3>
-            <p class="muted" data-i18n="staff.permsSub">اختار حساب وحدد الأقسام اللي يقدر يفتحها.</p>
+            <p class="muted" data-i18n="staff.permsSub">اختر حساباً وحدد الأقسام التي يمكنه فتحها.</p>
           </div>
         </div>
         <div class="card perm-add" id="permAdd"></div>
@@ -372,7 +372,7 @@
         <div class="page-head"><div><h3 data-i18n="staff.actHeading">سجل النشاط</h3></div></div>
         <div class="card table-card">
           <table class="visits-table">
-            <thead><tr><th data-i18n="staff.actTime">الوقت</th><th data-i18n="staff.actBy">اللي عمل</th><th data-i18n="staff.actDid">إيه اللي حصل</th></tr></thead>
+            <thead><tr><th data-i18n="staff.actTime">الوقت</th><th data-i18n="staff.actBy">المنفِّذ</th><th data-i18n="staff.actDid">ماذا حدث</th></tr></thead>
             <tbody id="activityBody"></tbody>
           </table>
         </div>
@@ -402,7 +402,7 @@
   </div>
 
   <div class="toast" id="toast" hidden></div>
-  <script src="/i18n.js?v=20261130a"></script>
-  <script src="/app.js?v=20261130a"></script>
+  <script src="/i18n.js?v=20261130b"></script>
+  <script src="/app.js?v=20261130b"></script>
 </body>
 </html>

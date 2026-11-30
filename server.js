@@ -26,10 +26,29 @@ app.use((req, res, next) => {
   if (req.method === 'GET' && (req.path === '/' || req.path === '/index.html')) staff.logVisit(req);
   next();
 });
+// gzip for the static text files (cached in memory), much smaller downloads
+const zlib = require('zlib');
+const gzCache = new Map();
+const GZ_TYPES = { '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8' };
+app.use((req, res, next) => {
+  if (req.method !== 'GET' || !/gzip/.test(req.headers['accept-encoding'] || '')) return next();
+  let rel = req.path === '/' ? '/index.html' : req.path;
+  const ext = path.extname(rel);
+  if (!GZ_TYPES[ext] || rel.includes('..')) return next();
+  const file = path.join(__dirname, 'public', rel);
+  try {
+    const st = fs.statSync(file);
+    let c = gzCache.get(file);
+    if (!c || c.mtime !== st.mtimeMs) { c = { mtime: st.mtimeMs, buf: zlib.gzipSync(fs.readFileSync(file), { level: 9 }) }; gzCache.set(file, c); }
+    res.set({ 'Content-Type': GZ_TYPES[ext], 'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=86400', 'Content-Length': c.buf.length });
+    res.end(c.buf);
+  } catch (e) { next(); }
+});
 app.use(express.static(path.join(__dirname, 'public'), {
   maxAge: 0,
   setHeaders: (res, file) => {
-    if (/\.(html|js|css)$/.test(file)) res.setHeader('Cache-Control', 'no-cache');
+    if (/index\.html$/.test(file)) res.setHeader('Cache-Control', 'no-cache');
+    else if (/\.(js|css)$/.test(file)) res.setHeader('Cache-Control', 'public, max-age=86400');
     else res.setHeader('Cache-Control', 'public, max-age=3600');
   }
 }));
@@ -88,7 +107,7 @@ function isOwner(u) { return !!(u && u.email && u.email === ownerEmail()); }
 
 const ownerOf = (bot) => bot.ownerId || 'legacy';
 
-// لو الإيميل ده هو إيميل صاحب الموقع، البوتات القديمة تتنقل لحسابه
+// إذا كان هذا البريد هو بريد صاحب الموقع، تُنقل البوتات القديمة إلى حسابه
 function claimLegacy(user) {
   try {
     const f = path.join(store.DATA_DIR, 'legacy-owner.txt');
@@ -126,6 +145,7 @@ function publicBot(bot) {
     enabledCommands: Array.isArray(bot.enabledCommands) ? bot.enabledCommands : [],
     mainGuildId: bot.mainGuildId || null,
     lang: bot.lang === 'en' ? 'en' : 'ar',
+    presence: { status: (bot.presence && bot.presence.status) || 'online', text: (bot.presence && bot.presence.text) || '' },
     filterCount: Array.isArray(bot.filters) ? bot.filters.length : 0,
     autoReplyCount: Array.isArray(bot.autoReplies) ? bot.autoReplies.length : 0,
     commandCount: Array.isArray(bot.enabledCommands) ? bot.enabledCommands.length : 0,
@@ -138,7 +158,7 @@ app.get('/api/health', (req, res) => {
 });
 
 app.post('/api/login', (req, res) => {
-  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كثيرة، انتظر دقيقة.' });
   const body = req.body || {};
   if (!passwordMatches(body.password)) {
     noteFailure(req);
@@ -149,7 +169,7 @@ app.post('/api/login', (req, res) => {
 });
 
 app.post('/api/auth/signup', async (req, res) => {
-  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كثيرة، انتظر دقيقة.' });
   noteFailure(req);
   const r = await accounts.startSignup(req.body || {});
   if (r.status !== 200) return res.status(r.status).json({ error: r.error });
@@ -157,7 +177,7 @@ app.post('/api/auth/signup', async (req, res) => {
 });
 
 app.post('/api/auth/verify', (req, res) => {
-  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كثيرة، انتظر دقيقة.' });
   const r = accounts.verifySignup(req.body || {});
   if (r.status !== 200) { noteFailure(req); return res.status(r.status).json({ error: r.error }); }
   claimLegacy(r.user);
@@ -166,7 +186,7 @@ app.post('/api/auth/verify', (req, res) => {
 });
 
 app.post('/api/auth/login', (req, res) => {
-  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كثيرة، انتظر دقيقة.' });
   const u = accounts.login((req.body || {}).username, (req.body || {}).password);
   if (!u) { noteFailure(req); return res.status(401).json({ error: 'اسم المستخدم أو كلمة السر غلط' }); }
   claimLegacy(u);
@@ -175,7 +195,7 @@ app.post('/api/auth/login', (req, res) => {
 });
 
 app.post('/api/auth/forgot', async (req, res) => {
-  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كثيرة، انتظر دقيقة.' });
   noteFailure(req);
   const r = await accounts.startReset(req.body || {});
   if (r.status !== 200) return res.status(r.status).json({ error: r.error });
@@ -183,7 +203,7 @@ app.post('/api/auth/forgot', async (req, res) => {
 });
 
 app.post('/api/auth/reset', (req, res) => {
-  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كثيرة، انتظر دقيقة.' });
   const r = accounts.finishReset(req.body || {});
   if (r.status !== 200) { noteFailure(req); return res.status(r.status).json({ error: r.error }); }
   claimLegacy(r.user);
@@ -236,7 +256,7 @@ app.post('/api/account/terms', (req, res) => {
 
 function needUser(req, res) {
   const u = accounts.byId(req.uid);
-  if (!u) { res.status(403).json({ error: 'مش متاح لدخول المالك القديم. ادخل بحساب.' }); return null; }
+  if (!u) { res.status(403).json({ error: 'غير متاح لدخول المالك القديم. سجّل الدخول بحساب.' }); return null; }
   return u;
 }
 
@@ -250,7 +270,7 @@ app.post('/api/account/username', (req, res) => {
 app.post('/api/account/email/start', async (req, res) => {
   const u = needUser(req, res); if (!u) return;
   if (isOwner(u)) return res.status(403).json({ error: 'إيميل حساب المالك مينفعش يتغيّر من هنا.' });
-  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كثيرة، انتظر دقيقة.' });
   noteFailure(req);
   if (!accounts.checkPassword(u.id, (req.body || {}).password)) return res.status(401).json({ error: 'كلمة السر غلط' });
   const r = await accounts.startEmailChange(u.id, (req.body || {}).email);
@@ -260,7 +280,7 @@ app.post('/api/account/email/start', async (req, res) => {
 
 app.post('/api/account/email/verify', (req, res) => {
   const u = needUser(req, res); if (!u) return;
-  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كثيرة، انتظر دقيقة.' });
   const r = accounts.finishEmailChange(u.id, (req.body || {}).code);
   if (r.status !== 200) { noteFailure(req); return res.status(r.status).json({ error: r.error }); }
   res.json({ ok: true });
@@ -268,7 +288,7 @@ app.post('/api/account/email/verify', (req, res) => {
 
 app.post('/api/account/password-change', (req, res) => {
   const u = needUser(req, res); if (!u) return;
-  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كثيرة، انتظر دقيقة.' });
   const b = req.body || {};
   if (!accounts.checkPassword(u.id, b.current)) { noteFailure(req); return res.status(401).json({ error: 'كلمة السر الحالية غلط' }); }
   if (String(b.password || '').length < 8) return res.status(400).json({ error: 'كلمة السر الجديدة لازم تكون 8 حروف على الأقل' });
@@ -279,9 +299,9 @@ app.post('/api/account/password-change', (req, res) => {
 app.post('/api/account/avatar', (req, res) => {
   const u = needUser(req, res); if (!u) return;
   const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String((req.body || {}).image || ''));
-  if (!m) return res.status(400).json({ error: 'الصورة مش مظبوطة' });
+  if (!m) return res.status(400).json({ error: 'الصورة غير صالحة' });
   const buf = Buffer.from(m[1], 'base64');
-  if (buf.length > 150 * 1024 || buf[0] !== 0xff || buf[1] !== 0xd8) return res.status(400).json({ error: 'الصورة كبيرة أو مش JPEG' });
+  if (buf.length > 150 * 1024 || buf[0] !== 0xff || buf[1] !== 0xd8) return res.status(400).json({ error: 'الصورة كبيرة أو ليست JPEG' });
   fs.mkdirSync(AVATAR_DIR, { recursive: true });
   fs.writeFileSync(path.join(AVATAR_DIR, u.id + '.jpg'), buf);
   accounts.setFlag(u.id, 'avatarAt', Date.now());
@@ -298,7 +318,7 @@ app.delete('/api/account/avatar', (req, res) => {
 app.post('/api/account/delete', (req, res) => {
   const u = needUser(req, res); if (!u) return;
   if (isOwner(u)) return res.status(403).json({ error: 'حساب المالك مينفعش يتمسح من هنا.' });
-  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.' });
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كثيرة، انتظر دقيقة.' });
   if (!accounts.checkPassword(u.id, (req.body || {}).password)) { noteFailure(req); return res.status(401).json({ error: 'كلمة السر غلط' }); }
   const db = store.readDb();
   db.bots = db.bots.filter((b) => { if (b.ownerId !== u.id) return true; manager.remove(b.id); return false; });
@@ -311,7 +331,7 @@ app.post('/api/account/delete', (req, res) => {
 
 app.post('/api/account/password', (req, res) => {
   const u = accounts.byId(req.uid);
-  if (!u) return res.status(403).json({ error: 'مش مسموح' });
+  if (!u) return res.status(403).json({ error: 'غير مسموح' });
   const pw = String((req.body || {}).password || '');
   if (pw.length < 8) return res.status(400).json({ error: 'كلمة السر لازم تكون 8 حروف على الأقل' });
   accounts.setPassword(u.id, pw);
@@ -322,12 +342,12 @@ app.post('/api/account/password', (req, res) => {
 app.param('id', (req, res, next, id) => {
   if (req.path.startsWith('/api/staff/') || req.originalUrl.startsWith('/api/staff/')) return next();
   const bot = store.readDb().bots.find((b) => b.id === id);
-  if (bot && ownerOf(bot) !== req.uid) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (bot && ownerOf(bot) !== req.uid) return res.status(404).json({ error: 'البوت غير موجود' });
   next();
 });
 
 app.post('/api/password', (req, res) => {
-  if (req.uid !== 'legacy') return res.status(403).json({ error: 'مش مسموح' });
+  if (req.uid !== 'legacy') return res.status(403).json({ error: 'غير مسموح' });
   const body = req.body || {};
   const next = String(body.password || '');
   if (next.length < 8) return res.status(400).json({ error: 'كلمة السر الجديدة لازم تكون 8 حروف على الأقل' });
@@ -343,8 +363,8 @@ app.get('/api/bots', (req, res) => {
 app.post('/api/bots', async (req, res) => {
   const body = req.body || {};
   const token = String(body.token || '').trim().replace(/^Bot\s+/i, '');
-  if (!token) return res.status(400).json({ error: 'اكتب توكن البوت الأول' });
-  if (token.length < 20 || /\s/.test(token)) return res.status(400).json({ error: 'شكل التوكن مش صح. التوكن سطر واحد طويل من غير مسافات.' });
+  if (!token) return res.status(400).json({ error: 'اكتب توكن البوت أولاً' });
+  if (token.length < 20 || /\s/.test(token)) return res.status(400).json({ error: 'شكل التوكن غير صحيح. التوكن سطر واحد طويل دون مسافات.' });
 
   let identity;
   try {
@@ -356,7 +376,7 @@ app.post('/api/bots', async (req, res) => {
   const db = store.readDb();
   const chosenLang = body.lang === 'en' ? 'en' : 'ar';
   let bot = db.bots.find((b) => b.id === identity.id);
-  if (bot && ownerOf(bot) !== req.uid) return res.status(409).json({ error: 'البوت ده مضاف بالفعل على حساب تاني.' });
+  if (bot && ownerOf(bot) !== req.uid) return res.status(409).json({ error: 'هذا البوت مضاف بالفعل على حساب آخر.' });
   if (bot) {
     bot.tokenEnc = store.encrypt(token);
     bot.tokenHint = token.slice(-4);
@@ -388,14 +408,14 @@ app.post('/api/bots', async (req, res) => {
 app.get('/api/bots/:id', (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   res.json({ bot: publicBot(bot) });
 });
 
 app.post('/api/bots/:id/start', async (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   bot.autoStart = true;
   store.writeDb(db);
   const status = await manager.start(bot);
@@ -405,7 +425,7 @@ app.post('/api/bots/:id/start', async (req, res) => {
 app.post('/api/bots/:id/stop', (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   bot.autoStart = false;
   store.writeDb(db);
   res.json({ runtime: manager.stop(bot.id) });
@@ -414,7 +434,7 @@ app.post('/api/bots/:id/stop', (req, res) => {
 app.post('/api/bots/:id/restart', async (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   bot.autoStart = true;
   store.writeDb(db);
   const status = await manager.restart(bot);
@@ -424,23 +444,23 @@ app.post('/api/bots/:id/restart', async (req, res) => {
 app.delete('/api/bots/:id', (req, res) => {
   const db = store.readDb();
   const index = db.bots.findIndex((b) => b.id === req.params.id);
-  if (index < 0) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (index < 0) return res.status(404).json({ error: 'البوت غير موجود' });
   manager.remove(db.bots[index].id);
   db.bots.splice(index, 1);
   store.writeDb(db);
   res.json({ ok: true });
 });
 
-// ---------- سجل البوت (لصاحب الموقع بس، مش في إدارة الموقع) ----------
+// ---------- سجل البوت (لصاحب الموقع فقط، وليس في إدارة الموقع) ----------
 app.get('/api/bots/:id/logs', (req, res) => {
   const bot = store.readDb().bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   res.json({ logs: manager.getLogs(bot.id) });
 });
 
 app.delete('/api/bots/:id/logs', (req, res) => {
   const bot = store.readDb().bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   manager.clearLogs(bot.id);
   res.json({ ok: true });
 });
@@ -451,11 +471,11 @@ function cleanRules(input) {
   if (input.length > 50) throw new Error('أقصى عدد قواعد 50');
   return input.map((r, idx) => {
     const trigger = String((r && r.trigger) || '').trim();
-    if (!trigger) throw new Error('القاعدة رقم ' + (idx + 1) + ': اكتب النص اللي البوت هيرد عليه');
+    if (!trigger) throw new Error('القاعدة رقم ' + (idx + 1) + ': اكتب النص الذي سيرد عليه البوت');
     if (trigger.length > 200) throw new Error('القاعدة رقم ' + (idx + 1) + ': النص طويل');
     const replies = (Array.isArray(r.replies) ? r.replies : []).map((x) => String(x == null ? '' : x).trim()).filter(Boolean);
     if (!replies.length) throw new Error('القاعدة رقم ' + (idx + 1) + ': اكتب رد واحد على الأقل');
-    if (replies.length > 20 || replies.some((x) => x.length > 2000)) throw new Error('القاعدة رقم ' + (idx + 1) + ': الردود كتير أو طويلة');
+    if (replies.length > 20 || replies.some((x) => x.length > 2000)) throw new Error('القاعدة رقم ' + (idx + 1) + ': الردود كثيرة أو طويلة');
     return {
       id: String((r && r.id) || crypto.randomBytes(6).toString('hex')).slice(0, 40),
       trigger,
@@ -470,20 +490,20 @@ function cleanRules(input) {
 
 app.get('/api/bots/:id/autoreplies', (req, res) => {
   const bot = store.readDb().bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   res.json({ rules: Array.isArray(bot.autoReplies) ? bot.autoReplies : [], msgIntent: manager.status(bot.id).msgIntent });
 });
 
 app.put('/api/bots/:id/autoreplies', async (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   let rules;
   try { rules = cleanRules((req.body || {}).rules); } catch (err) { return res.status(400).json({ error: err.message }); }
   bot.autoReplies = rules;
   store.writeDb(db);
   manager.log(bot.id, 'info', 'auto replies saved: ' + rules.length + ' rule(s)');
-  // البوت محتاج صلاحية قراءة الرسايل (intent) عشان الردود تشتغل، فنعيد تشغيله لو لسه ما فعّلهاش
+  // يحتاج البوت صلاحية قراءة الرسائل (intent) لكي تعمل الردود، فنعيد تشغيله إن لم تكن مفعّلة
   const st = manager.status(bot.id);
   if (rules.length && st.status === 'online' && !st.msgIntent && bot.autoStart !== false) await manager.restart(bot);
   res.json({ rules, msgIntent: manager.status(bot.id).msgIntent });
@@ -506,18 +526,18 @@ function statsPayload(bot) {
 
 app.get('/api/bots/:id/stats', (req, res) => {
   const bot = store.readDb().bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   res.json(statsPayload(bot));
 });
 
 app.put('/api/bots/:id/main-guild', (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   const gid = String((req.body || {}).guildId || '');
-  if (!/^\d{5,25}$/.test(gid)) return res.status(400).json({ error: 'اختار سيرفر من القايمة' });
+  if (!/^\d{5,25}$/.test(gid)) return res.status(400).json({ error: 'اختر سيرفراً من القائمة' });
   const known = manager.guildList(bot.id);
-  if (known.length && !known.some((g) => g.id === gid)) return res.status(400).json({ error: 'البوت مش موجود في السيرفر ده' });
+  if (known.length && !known.some((g) => g.id === gid)) return res.status(400).json({ error: 'البوت غير موجود في هذا السيرفر' });
   bot.mainGuildId = gid;
   store.writeDb(db);
   res.json(statsPayload(bot));
@@ -533,19 +553,19 @@ async function ensureMsgIntent(bot) {
 
 app.get('/api/bots/:id/filters', (req, res) => {
   const bot = store.readDb().bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   res.json({ filters: Array.isArray(bot.filters) ? bot.filters : [], msgIntent: manager.status(bot.id).msgIntent });
 });
 
 app.post('/api/bots/:id/filters', async (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   const word = String((req.body || {}).word || '').trim();
   const penalty = String((req.body || {}).penalty || 'none');
   if (!word) return res.status(400).json({ error: 'اكتب الكلمة أو الجملة' });
   if (word.length > 100) return res.status(400).json({ error: 'الكلمة طويلة (أقصى 100 حرف)' });
-  if (!PENALTIES.includes(penalty)) return res.status(400).json({ error: 'اختار عقوبة' });
+  if (!PENALTIES.includes(penalty)) return res.status(400).json({ error: 'اختر عقوبة' });
   bot.filters = Array.isArray(bot.filters) ? bot.filters : [];
   if (bot.filters.length >= 100) return res.status(400).json({ error: 'أقصى عدد فلاتر 100' });
   bot.filters.push({ id: crypto.randomBytes(6).toString('hex'), word, penalty, addedAt: Date.now() });
@@ -558,7 +578,7 @@ app.post('/api/bots/:id/filters', async (req, res) => {
 app.delete('/api/bots/:id/filters/:fid', (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   bot.filters = (Array.isArray(bot.filters) ? bot.filters : []).filter((f) => f.id !== req.params.fid);
   store.writeDb(db);
   manager.log(bot.id, 'info', 'filter removed');
@@ -568,7 +588,7 @@ app.delete('/api/bots/:id/filters/:fid', (req, res) => {
 // ---------- كتالوج الأوامر ----------
 app.get('/api/bots/:id/channels', (req, res) => {
   const bot = store.readDb().bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   const rt = manager.runtime.get(bot.id);
   const client = rt && rt.client && rt.client.isReady() ? rt.client : null;
   if (!client) return res.json({ online: false, channels: [] });
@@ -582,7 +602,7 @@ const WELCOME_DEFAULT = { enabled: false, mode: 'detailed', channels: [], messag
 
 app.get('/api/bots/:id/welcome', (req, res) => {
   const bot = store.readDb().bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   const st = manager.status(bot.id);
   res.json({ welcome: Object.assign({}, WELCOME_DEFAULT, bot.welcome || {}), online: st.status === 'online', memIntent: st.memIntent, imageAvailable: require('./lib/welcomeimg').available() });
 });
@@ -590,7 +610,7 @@ app.get('/api/bots/:id/welcome', (req, res) => {
 app.put('/api/bots/:id/welcome', async (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   const b = req.body || {};
   const ids = (Array.isArray(b.channels) ? b.channels : []).map(String).filter((x) => /^\d{5,25}$/.test(x)).slice(0, 10);
   const w = {
@@ -604,7 +624,7 @@ app.put('/api/bots/:id/welcome', async (req, res) => {
     dmText: String(b.dmText || '').slice(0, 1500),
     dmMention: !!b.dmMention
   };
-  if (w.enabled && !w.channels.length) return res.status(400).json({ error: 'اختار روم واحد على الأقل للترحيب.' });
+  if (w.enabled && !w.channels.length) return res.status(400).json({ error: 'اختر روماً واحداً على الأقل للترحيب.' });
   const before = !!(bot.welcome && (bot.welcome.enabled || bot.welcome.dmEnabled));
   const after = !!(w.enabled || w.dmEnabled);
   bot.welcome = w;
@@ -618,10 +638,23 @@ app.put('/api/bots/:id/welcome', async (req, res) => {
   res.json({ ok: true, restarted });
 });
 
+app.put('/api/bots/:id/presence', (req, res) => {
+  const db = store.readDb();
+  const bot = db.bots.find((b) => b.id === req.params.id);
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
+  const b = req.body || {};
+  const status = ['online', 'idle', 'dnd', 'invisible'].includes(b.status) ? b.status : 'online';
+  const text = String(b.text || '').trim().slice(0, 128);
+  bot.presence = { status, text };
+  store.writeDb(db);
+  const applied = manager.applyPresence(bot.id, bot);
+  res.json({ ok: true, applied, presence: bot.presence });
+});
+
 app.put('/api/bots/:id/lang', (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   bot.lang = (req.body || {}).lang === 'en' ? 'en' : 'ar';
   store.writeDb(db);
   res.json({ ok: true, lang: bot.lang });
@@ -629,7 +662,7 @@ app.put('/api/bots/:id/lang', (req, res) => {
 
 app.get('/api/bots/:id/replies', (req, res) => {
   const bot = store.readDb().bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   const custom = bot.customReplies || {};
   const cmds = (bot.enabledCommands || []).map((id) => catalog.findCommand(id)).filter(Boolean).map((c) => ({ id: c.id, slash: '/' + c.id, description: (c.description && (c.description.ar || c.description)) || '', descriptionEn: (c.description && c.description.en) || '', reply: String(custom[c.id] || '') }));
   res.json({ commands: cmds, lang: bot.lang === 'en' ? 'en' : 'ar' });
@@ -638,7 +671,7 @@ app.get('/api/bots/:id/replies', (req, res) => {
 app.put('/api/bots/:id/replies', (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   const input = (req.body || {}).replies || {};
   const out = {};
   for (const id of (bot.enabledCommands || [])) {
@@ -657,9 +690,9 @@ app.get('/api/catalog', (req, res) => {
 async function setCommand(req, res, enable) {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود', code: 'bot_not_found' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود', code: 'bot_not_found' });
   const cmd = catalog.findCommand(req.params.cmd);
-  if (!cmd) return res.status(404).json({ error: 'الأمر مش موجود في الكتالوج', code: 'cmd_not_found' });
+  if (!cmd) return res.status(404).json({ error: 'الأمر غير موجود في الكتالوج', code: 'cmd_not_found' });
   const list = new Set(bot.enabledCommands || []);
   if (enable) list.add(cmd.id); else list.delete(cmd.id);
   bot.enabledCommands = Array.from(list);
@@ -721,7 +754,7 @@ function sectionState(req, sec) {
 function requireSection(sec, ownerOnly) {
   return (req, res, next) => {
     const st = sectionState(req, sec);
-    if (st !== 'open') return res.status(403).json({ error: 'مش مسموح', code: st === 'locked' ? 'locked' : 'forbidden' });
+    if (st !== 'open') return res.status(403).json({ error: 'غير مسموح', code: st === 'locked' ? 'locked' : 'forbidden' });
     if (ownerOnly && !isOwner(accounts.byId(req.uid))) return res.status(403).json({ error: 'للمالك بس', code: 'forbidden' });
     next();
   };
@@ -737,8 +770,8 @@ app.post('/api/staff/unlock', (req, res) => {
   const tier = String((req.body || {}).tier || '');
   const u = accounts.byId(req.uid);
   if (!staff.TIERS.includes(tier)) return res.status(400).json({ error: 'غلط', code: 'bad_request' });
-  if (!isOwner(u)) return res.status(403).json({ error: 'مش مسموح', code: 'forbidden' });
-  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كتير، استنى دقيقة.', code: 'too_many' });
+  if (!isOwner(u)) return res.status(403).json({ error: 'غير مسموح', code: 'forbidden' });
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'محاولات كثيرة، انتظر دقيقة.', code: 'too_many' });
   if (!staff.configured(tier)) return res.json({ ok: true, open: true });
   if (!staff.verify(tier, (req.body || {}).password)) {
     noteFailure(req);
@@ -765,19 +798,19 @@ app.get('/api/staff/bots', requireSection('site'), (req, res) => {
 
 app.post('/api/staff/bots/:id/token', requireSection('site', true), (req, res) => {
   const bot = store.readDb().bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود', code: 'bot_not_found' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود', code: 'bot_not_found' });
   try {
     activity.log(actorName(req), 'token_shown', bot.globalName || bot.username);
     res.json({ token: store.decrypt(bot.tokenEnc) });
   } catch (err) {
-    res.status(500).json({ error: 'التوكن المخزّن مش مقروء', code: 'token_unreadable' });
+    res.status(500).json({ error: 'التوكن المخزّن غير مقروء', code: 'token_unreadable' });
   }
 });
 
 app.post('/api/staff/bots/:id/start', requireSection('site'), async (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   bot.autoStart = true; store.writeDb(db);
   res.json({ runtime: await manager.start(bot) });
 });
@@ -785,7 +818,7 @@ app.post('/api/staff/bots/:id/start', requireSection('site'), async (req, res) =
 app.post('/api/staff/bots/:id/stop', requireSection('site'), (req, res) => {
   const db = store.readDb();
   const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
   bot.autoStart = false; store.writeDb(db);
   res.json({ runtime: manager.stop(bot.id) });
 });
@@ -793,7 +826,7 @@ app.post('/api/staff/bots/:id/stop', requireSection('site'), (req, res) => {
 app.delete('/api/staff/bots/:id', requireSection('site'), (req, res) => {
   const db = store.readDb();
   const i = db.bots.findIndex((b) => b.id === req.params.id);
-  if (i < 0) return res.status(404).json({ error: 'البوت مش موجود' });
+  if (i < 0) return res.status(404).json({ error: 'البوت غير موجود' });
   manager.remove(db.bots[i].id); db.bots.splice(i, 1); store.writeDb(db);
   res.json({ ok: true });
 });
@@ -829,8 +862,8 @@ app.get('/api/staff/accounts', requireSection('accounts'), (req, res) => {
 
 function targetUser(req, res) {
   const u = accounts.byId(req.params.id);
-  if (!u) { res.status(404).json({ error: 'الحساب مش موجود' }); return null; }
-  if (isOwner(u)) { res.status(403).json({ error: 'مينفعش تعمل كده على حساب المالك' }); return null; }
+  if (!u) { res.status(404).json({ error: 'الحساب غير موجود' }); return null; }
+  if (isOwner(u)) { res.status(403).json({ error: 'لا يمكن تنفيذ ذلك على حساب المالك' }); return null; }
   const me = isOwner(accounts.byId(req.uid));
   if (!me && Array.isArray(u.perms) && u.perms.length) { res.status(403).json({ error: 'للمالك بس' }); return null; }
   return u;
@@ -869,20 +902,20 @@ app.delete('/api/staff/accounts/:id', requireSection('accounts'), (req, res) => 
   store.writeDb(db);
   accounts.deleteUser(u.id);
   activity.log(actorName(req), 'account_deleted', u.username, n + '');
-  console.log('[accounts] اتمسح حساب ' + u.username + ' و' + n + ' بوت');
+  console.log('[accounts] تم حذف حساب ' + u.username + ' و' + n + ' بوت');
   res.json({ ok: true, botsDeleted: n });
 });
 
 app.post('/api/staff/accounts/:id/email', requireSection('accounts', true), (req, res) => {
   const u = accounts.byId(req.params.id);
-  if (!u) return res.status(404).json({ error: 'الحساب مش موجود' });
+  if (!u) return res.status(404).json({ error: 'الحساب غير موجود' });
   activity.log(actorName(req), 'email_shown', u.username);
   res.json({ email: u.email });
 });
 
 app.post('/api/staff/accounts/:id/temp-password', requireSection('accounts', true), (req, res) => {
   const u = accounts.byId(req.params.id);
-  if (!u) return res.status(404).json({ error: 'الحساب مش موجود' });
+  if (!u) return res.status(404).json({ error: 'الحساب غير موجود' });
   if (isOwner(u)) return res.status(403).json({ error: 'مينفعش على حساب المالك من هنا' });
   const tp = accounts.tempPassword(u.id);
   activity.log(actorName(req), 'temp_password', u.username);
@@ -896,7 +929,7 @@ app.get('/api/staff/perms', requireSection('perms', true), (req, res) => {
 
 app.post('/api/staff/perms', requireSection('perms', true), (req, res) => {
   const u = accounts.byId((req.body || {}).userId);
-  if (!u || isOwner(u)) return res.status(404).json({ error: 'الحساب مش موجود' });
+  if (!u || isOwner(u)) return res.status(404).json({ error: 'الحساب غير موجود' });
   const had = Array.isArray(u.perms) && u.perms.length > 0;
   const nu = accounts.setPerms(u.id, (req.body || {}).perms);
   const now = nu && Array.isArray(nu.perms) ? nu.perms : [];
@@ -906,7 +939,7 @@ app.post('/api/staff/perms', requireSection('perms', true), (req, res) => {
 
 app.delete('/api/staff/perms/:id', requireSection('perms', true), (req, res) => {
   const u = accounts.byId(req.params.id);
-  if (!u || isOwner(u)) return res.status(404).json({ error: 'الحساب مش موجود' });
+  if (!u || isOwner(u)) return res.status(404).json({ error: 'الحساب غير موجود' });
   accounts.setPerms(u.id, []);
   activity.log(actorName(req), 'admin_removed', u.username);
   res.json({ ok: true });
@@ -917,7 +950,7 @@ app.get('/api/staff/activity', requireSection('perms', true), (req, res) => {
 });
 
 app.use((req, res) => {
-  if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'مش موجود' });
+  if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'غير موجود' });
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 

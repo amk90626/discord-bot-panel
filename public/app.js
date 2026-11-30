@@ -46,7 +46,7 @@
     const d = document.createElement('div'); d.id = 'bannedScreen';
     d.innerHTML = '<main class="ban-card"><div class="ban-ic"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#ff5f6d" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg></div>' +
       '<h1>تم حظرك من الموقع</h1><div class="ban-site">ستديو نخلة · لوحة بوتات ديسكورد</div>' +
-      '<p>تم حظر حسابك ولا يمكنك استخدام الموقع. لو شايف إن ده حصل بالغلط، كلّم صاحب الموقع.</p>' +
+      '<p>تم حظر حسابك ولا يمكنك استخدام الموقع. إذا كنت ترى أن هذا حدث بالخطأ، تواصل مع صاحب الموقع.</p>' +
       '<p class="ban-en">You have been banned from Studio Nakhla. If you think this is a mistake, contact the site owner.</p>' +
       '<button class="btn ghost small" id="banLogout" type="button">تسجيل الخروج / Log out</button></main>';
     document.body.appendChild(d);
@@ -246,6 +246,10 @@
   async function toggleCommand(cmdId, enable) {
     const bot = selectedBot();
     if (!bot) return;
+    const before = (bot.enabledCommands || []).slice();
+    bot.enabledCommands = enable ? Array.from(new Set(before.concat(cmdId))) : before.filter((x) => x !== cmdId);
+    bot.commandCount = bot.enabledCommands.length;
+    renderCommands();
     try {
       const data = await api('/bots/' + encodeURIComponent(bot.id) + '/commands/' + encodeURIComponent(cmdId), { method: enable ? 'POST' : 'DELETE' });
       bot.enabledCommands = data.enabledCommands || [];
@@ -253,10 +257,39 @@
       state.syncNote = syncMessage(data.sync);
       toast(t(enable ? 'commands.added' : 'commands.removed', { cmd: '/' + cmdId }) + (state.syncNote ? ' — ' + state.syncNote : ''), 'ok');
       renderCommands();
-    } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
+    } catch (err) { bot.enabledCommands = before; bot.commandCount = before.length; renderCommands(); if (!err.unauthorized) toast(err.message, 'err'); }
   }
 
   // ---------- status page ----------
+  function renderPresence() {
+    const bot = selectedBot();
+    let card = document.getElementById('presenceCard');
+    if (!card) { card = document.createElement('div'); card.id = 'presenceCard'; card.className = 'card'; el('statusBody').insertBefore(card, el('statusBody').firstChild); }
+    if (!bot) return;
+    if (card.dataset.bot === bot.id && card.firstChild) return;
+    card.dataset.bot = bot.id;
+    const p = bot.presence || { status: 'online', text: '' };
+    const opts = [['online', '#23a55a', L('متصل', 'Online')], ['idle', '#f0b232', L('خامل', 'Idle')], ['dnd', '#f23f43', L('الرجاء عدم الإزعاج', 'Do Not Disturb')], ['invisible', '#80848e', L('غير مرئي', 'Invisible')]];
+    card.innerHTML = '<h3>' + esc(L('حالة الاتصال', 'Online Status')) + '</h3><div class="pres-list">' +
+      opts.map((o) => '<label class="pres-row"><span class="pres-dot" style="background:' + o[1] + '"></span><span class="pres-name">' + esc(o[2]) + '</span><input type="radio" name="presStatus" value="' + o[0] + '"' + (p.status === o[0] ? ' checked' : '') + ' /></label>').join('') + '</div>' +
+      '<div class="pres-custom"><span class="pres-smile">☺</span><input type="text" id="presText" maxlength="128" placeholder="' + esc(L('حدّد حالة مخصصة', 'Set a custom status')) + '" value="' + esc(p.text || '') + '" />' +
+      '<button class="btn primary small" id="presSave" type="button">' + esc(L('حفظ', 'Save')) + '</button></div>' +
+      '<div class="pres-emojis">' + ['😀', '😎', '🔥', '💤', '🎧', '🎮', '❤️', '✨'].map((e) => '<button type="button" class="btn ghost small pres-emo" data-e="' + e + '">' + e + '</button>').join('') + '</div>' +
+      '<p class="muted small">' + esc(L('تظهر الحالة المخصصة كنص مع الرموز التعبيرية. تُطبَّق فوراً على البوت إن كان متصلاً.', 'The custom status shows as text with emoji. It applies immediately while the bot is online.')) + '</p>';
+    const save = async (status) => {
+      const text = document.getElementById('presText').value;
+      try {
+        const r = await api('/bots/' + encodeURIComponent(bot.id) + '/presence', { method: 'PUT', body: { status, text } });
+        bot.presence = r.presence;
+        toast(r.applied ? L('تم تحديث الحالة', 'Status updated') : L('تم الحفظ، وستُطبَّق عند تشغيل البوت', 'Saved, it will apply when the bot is running'), 'ok');
+      } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
+    };
+    card.querySelectorAll('input[name=presStatus]').forEach((r) => r.addEventListener('change', () => save(r.value)));
+    el('presSave').addEventListener('click', () => save((card.querySelector('input[name=presStatus]:checked') || {}).value || 'online'));
+    el('presText').addEventListener('keydown', (e) => { if (e.key === 'Enter') el('presSave').click(); });
+    card.querySelectorAll('.pres-emo').forEach((b) => b.addEventListener('click', () => { const i = el('presText'); i.value = (i.value + b.dataset.e).slice(0, 128); i.focus(); }));
+  }
+
   function renderStatus() {
     const bot = selectedBot();
     el('statusEmptyBots').hidden = !!bot;
@@ -503,7 +536,7 @@
     el('pageTitle').textContent = t(PAGE_TITLES[state.page] || 'nav.bots');
     if (state.page === 'bots') renderBots();
     if (state.page === 'commands') renderCommands();
-    if (state.page === 'status') { renderStatus(); loadLogs(); loadStats(false); }
+    if (state.page === 'status') { renderPresence(); renderStatus(); loadLogs(); loadStats(false); }
     if (state.page === 'filter') renderFilters(true);
     if (state.page === 'autoreplies') renderAutoReplies(true);
     if (state.page === 'about') renderAbout();
@@ -1019,7 +1052,7 @@
       ['{serverid}', 'آيدي السيرفر', 'Server ID'],
       ['{membercount}', 'عدد أعضاء السيرفر', 'Server member count'],
       ['{date}', 'تاريخ النهارده', "Today's date"],
-      ['{time}', 'الساعة دلوقتي (توقيت القاهرة)', 'Current time (Cairo)']
+      ['{time}', 'الوقت الحالي (بتوقيت القاهرة)', 'Current time (Cairo)']
     ],
     welcome: [
       ['{number}', 'ترتيب العضو (رقمه في السيرفر)', "Member's number (nth member)"],
@@ -1031,9 +1064,9 @@
     ],
     cmd: [
       ['{command}', 'اسم الأمر', 'Command name'],
-      ['{moderator}', 'اسم اللي نفّذ الأمر', 'Name of who ran the command'],
-      ['{@moderator}', 'منشن اللي نفّذ الأمر', 'Mention of who ran the command'],
-      ['{@target}', 'منشن العضو المستهدف (للأوامر اللي فيها عضو)', 'Mention of the target (commands with a member)'],
+      ['{moderator}', 'اسم من نفّذ الأمر', 'Name of who ran the command'],
+      ['{@moderator}', 'منشن من نفّذ الأمر', 'Mention of who ran the command'],
+      ['{@target}', 'منشن العضو المستهدف (للأوامر التي تتضمن عضواً)', 'Mention of the target (commands with a member)'],
       ['{target}', 'اسم العضو المستهدف', 'Target name'],
       ['{targetid}', 'آيدي العضو المستهدف', 'Target ID'],
       ['{reason}', 'السبب (لو الأمر فيه سبب)', 'Reason (if the command has one)'],
@@ -1043,10 +1076,10 @@
   };
   const VARS_HTML = (kind) => {
     const defs = VAR_DEFS.common.concat(kind === 'cmd' ? VAR_DEFS.channel.concat(VAR_DEFS.cmd) : kind === 'dm' ? VAR_DEFS.welcome : VAR_DEFS.welcome.concat(VAR_DEFS.channel));
-    return '<div class="vars-card"><strong>' + esc(L('المتغيرات اللي تقدر تستخدمها:', 'Variables you can use:')) + '</strong>' +
+    return '<div class="vars-card"><strong>' + esc(L('المتغيرات التي يمكنك استخدامها:', 'Variables you can use:')) + '</strong>' +
       defs.map((d) => '<div><code dir="ltr">' + esc(d[0]) + '</code> ' + esc(L(d[1], d[2])) + '</div>').join('') + '</div>';
   };
-  const noBotCard = () => '<div class="card"><p class="muted">' + esc(L('ضيف بوت الأول من «إضافة بوت».', 'Add a bot first from "Add bot".')) + '</p></div>';
+  const noBotCard = () => '<div class="card"><p class="muted">' + esc(L('أضف بوتاً أولاً من «إضافة بوت».', 'Add a bot first from "Add bot".')) + '</p></div>';
 
   function setPageHtml(id, html) { el('page-' + id).innerHTML = html; }
 
@@ -1067,15 +1100,15 @@
       '<div class="card"><h3>' + esc(L('رسالة الترحيب في الروم', 'Welcome message in channel')) + '</h3>' +
       '<p class="muted">' + esc(L('لما عضو جديد يدخل السيرفر البوت يرحب بيه.', 'When a new member joins, the bot welcomes them.')) + '</p>' +
       (!data.memIntent && (w.enabled || w.dmEnabled) && data.online ? '<div class="bot-error">' + esc(L('الترحيب محتاج تفعيل «Server Members Intent» من Discord Developer Portal (Bot ← Privileged Gateway Intents) وبعدين شغّل البوت تاني.', 'Welcome needs "Server Members Intent" enabled in the Discord Developer Portal (Bot > Privileged Gateway Intents). Then restart the bot.')) + '</div>' : '') +
-      (!data.imageAvailable ? '<div class="bot-error">' + esc(L('صورة الترحيب مش متاحة على السيرفر دلوقتي.', 'Welcome image is not available on this server right now.')) + '</div>' : '') +
+      (!data.imageAvailable ? '<div class="bot-error">' + esc(L('صورة الترحيب غير متاحة على السيرفر الآن.', 'Welcome image is not available on this server right now.')) + '</div>' : '') +
       chk('wlOn', w.enabled, L('تفعيل الترحيب في الروم', 'Enable welcome in channel')) +
       '<div class="field"><span>' + esc(L('نوع الترحيب', 'Welcome type')) + '</span>' +
       '<label class="chk-row"><input type="radio" name="wlMode" value="detailed"' + (w.mode === 'detailed' ? ' checked' : '') + ' /> <span>' + esc(L('رسالة مفصلة مخصصة + منشن للعضو (متتمسحش)', 'Custom detailed message + member mention (never deleted)')) + '</span></label>' +
       '<label class="chk-row"><input type="radio" name="wlMode" value="mention"' + (w.mode === 'mention' ? ' checked' : '') + ' /> <span>' + esc(L('منشن للعضو بس (بتتمسح تلقائي)', 'Mention only (auto-deleted)')) + '</span></label></div>' +
       '<div class="field" id="wlMsgBox"><span>' + esc(L('رسالة الترحيب', 'Welcome message')) + '</span><textarea id="wlMsg" rows="4" maxlength="1500">' + esc(w.message) + '</textarea>' + VARS_HTML('welcome') + '</div>' +
       '<div class="field" id="wlDelBox"><span>' + esc(L('تتمسح بعد (ثواني)', 'Delete after (seconds)')) + '</span><input type="number" id="wlDel" min="3" max="300" value="' + esc(w.deleteAfter) + '" /></div>' +
-      '<div class="field"><span>' + esc(L('الرومات اللي يرحب فيها', 'Channels to welcome in')) + (ch.guild ? ' (' + esc(ch.guild) + ')' : '') + '</span>' +
-      (chans || '<p class="muted">' + esc(ch.online ? L('مفيش رومات نصية.', 'No text channels.') : L('شغّل البوت الأول عشان تظهر الرومات.', 'Start the bot first to list channels.')) + '</p>') + '</div>' +
+      '<div class="field"><span>' + esc(L('الرومات التي يرحّب فيها', 'Channels to welcome in')) + (ch.guild ? ' (' + esc(ch.guild) + ')' : '') + '</span>' +
+      (chans || '<p class="muted">' + esc(ch.online ? L('لا توجد رومات نصية.', 'No text channels.') : L('شغّل البوت أولاً لتظهر الرومات.', 'Start the bot first to list channels.')) + '</p>') + '</div>' +
       chk('wlImg', w.image, L('إضافة صورة ترحيب (بشكل مشابه لـ ProBot) مع الرسالة', 'Attach a welcome image (ProBot style)')) + '</div>' +
       '<div class="card"><h3>' + esc(L('رسالة الترحيب في الخاص (DM)', 'Welcome DM')) + '</h3>' +
       chk('wlDm', w.dmEnabled, L('تفعيل رسالة الخاص', 'Enable DM')) +
@@ -1096,7 +1129,7 @@
       };
       try {
         const r = await api('/bots/' + encodeURIComponent(bot.id) + '/welcome', { method: 'PUT', body });
-        toast(L('اتحفظ', 'Saved') + (r.restarted ? L(' — البوت بيعيد التشغيل', ' - bot is restarting') : ''), 'ok');
+        toast(L('تم الحفظ', 'Saved') + (r.restarted ? L(' — يتم إعادة تشغيل البوت', ' - bot is restarting') : ''), 'ok');
         if (r.restarted) setTimeout(() => { refreshBots(true); if (state.page === 'welcome') renderWelcome(); }, 6000);
       } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
     });
@@ -1110,21 +1143,21 @@
     try { data = await api('/bots/' + encodeURIComponent(bot.id) + '/replies'); } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); return; }
     const curLang = data.lang || 'ar';
     setPageHtml('replies',
-      '<div class="card"><label class="field"><span>' + esc(L('لغة ردود البوت على الأوامر', 'Bot reply language')) + '</span><select id="rpLang"><option value="ar"' + (curLang === 'ar' ? ' selected' : '') + '>عربي</option><option value="en"' + (curLang === 'en' ? ' selected' : '') + '>English</option></select></label><p class="muted small">' + esc(L('اللغة دي بتطبق على ردود البوت الافتراضية. الرد المخصص بتاعك بيفضل زي ما كتبته.', 'Applies to the bot default replies. Your custom replies stay exactly as you wrote them.')) + '</p></div>' +
-      '<div class="card"><p class="muted">' + esc(L('اكتب الرد اللي عايزه لكل أمر. لو سيبت الخانة فاضية الأمر بيشتغل عادي.', 'Write a custom reply for each command. Leave empty to keep the default behavior.')) + '</p>' + VARS_HTML('cmd') + '</div>' +
+      '<div class="card"><label class="field"><span>' + esc(L('لغة ردود البوت على الأوامر', 'Bot reply language')) + '</span><select id="rpLang"><option value="ar"' + (curLang === 'ar' ? ' selected' : '') + '>عربي</option><option value="en"' + (curLang === 'en' ? ' selected' : '') + '>English</option></select></label><p class="muted small">' + esc(L('تُطبَّق هذه اللغة على ردود البوت الافتراضية. أما الردود المخصصة فتبقى كما كتبتها.', 'Applies to the bot default replies. Your custom replies stay exactly as you wrote them.')) + '</p></div>' +
+      '<div class="card"><p class="muted">' + esc(L('اكتب الرد الذي تريده لكل أمر. إذا تركت الخانة فارغة يعمل الأمر بشكل عادي.', 'Write a custom reply for each command. Leave empty to keep the default behavior.')) + '</p>' + VARS_HTML('cmd') + '</div>' +
       (data.commands.length ? data.commands.map((c) => '<div class="card reply-row"><strong dir="ltr">' + esc(c.slash) + '</strong> <small class="muted">' + esc(L(c.description, c.descriptionEn) || '') + '</small>' +
         '<label class="field"><span>' + esc(L('الرد المخصص:', 'Custom reply:')) + '</span><textarea rows="2" maxlength="1500" data-rid="' + esc(c.id) + '">' + esc(c.reply) + '</textarea></label></div>').join('')
-        : '<div class="card"><p class="muted">' + esc(L('مفيش أوامر مضافة لسه.', 'No commands added yet.')) + '</p></div>') +
+        : '<div class="card"><p class="muted">' + esc(L('لا توجد أوامر مضافة بعد.', 'No commands added yet.')) + '</p></div>') +
       (data.commands.length ? '<div class="ar-actions"><button class="btn primary" id="rpSave" type="button">' + esc(L('حفظ', 'Save')) + '</button></div>' : ''));
     el('rpLang').addEventListener('change', async (ev) => {
-      try { await api('/bots/' + encodeURIComponent(bot.id) + '/lang', { method: 'PUT', body: { lang: ev.target.value } }); bot.lang = ev.target.value; toast(L('اتحفظ', 'Saved'), 'ok'); }
+      try { await api('/bots/' + encodeURIComponent(bot.id) + '/lang', { method: 'PUT', body: { lang: ev.target.value } }); bot.lang = ev.target.value; toast(L('تم الحفظ', 'Saved'), 'ok'); }
       catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
     });
     const btn = el('rpSave');
     if (btn) btn.addEventListener('click', async () => {
       const replies = {};
       document.querySelectorAll('#page-replies textarea[data-rid]').forEach((x) => { replies[x.dataset.rid] = x.value; });
-      try { await api('/bots/' + encodeURIComponent(bot.id) + '/replies', { method: 'PUT', body: { replies } }); toast(L('اتحفظ', 'Saved'), 'ok'); }
+      try { await api('/bots/' + encodeURIComponent(bot.id) + '/replies', { method: 'PUT', body: { replies } }); toast(L('تم الحفظ', 'Saved'), 'ok'); }
       catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
     });
   }
@@ -1135,14 +1168,14 @@
   }
   async function renderSettings() {
     const sess = state.sess || {};
-    if (sess.legacy) { setPageHtml('settings', '<div class="card"><p class="muted">' + esc(L('الإعدادات متاحة للحسابات بس. ادخل بحساب.', 'Settings are available for accounts only.')) + '</p></div>'); return; }
+    if (sess.legacy) { setPageHtml('settings', '<div class="card"><p class="muted">' + esc(L('الإعدادات متاحة للحسابات فقط. سجّل الدخول بحساب.', 'Settings are available for accounts only.')) + '</p></div>'); return; }
     setPageHtml('settings',
       '<div class="card"><h3>' + esc(L('صورة الحساب', 'Profile picture')) + '</h3><div class="set-avatar">' + avatarImg(sess, 'av-lg') +
       '<div><input type="file" id="avFile" accept="image/*" /><div class="ar-actions"><button class="btn ghost small" id="avDel" type="button">' + esc(L('إزالة الصورة', 'Remove picture')) + '</button></div></div></div></div>' +
       '<div class="card"><h3>' + esc(L('اسم المستخدم', 'Username')) + '</h3><div class="inline-form"><input type="text" id="stName" maxlength="30" value="' + esc(sess.username || '') + '" /><button class="btn primary" id="stNameSave" type="button">' + esc(L('حفظ', 'Save')) + '</button></div></div>' +
       '<div class="card"><h3>' + esc(L('الإيميل', 'Email')) + '</h3><p class="muted" dir="ltr">' + esc(sess.email || '') + '</p>' +
       (sess.owner ? '<p class="muted">' + esc(L('إيميل حساب المالك مينفعش يتغيّر من هنا.', 'The owner email cannot be changed here.')) + '</p>' :
-        '<div class="field"><input type="email" id="stEmail" placeholder="new@email.com" dir="ltr" /><input type="password" id="stEmailPw" placeholder="' + esc(L('كلمة السر الحالية', 'Current password')) + '" /><button class="btn primary" id="stEmailSend" type="button">' + esc(L('ابعت كود التأكيد', 'Send confirmation code')) + '</button>' +
+        '<div class="field"><input type="email" id="stEmail" placeholder="new@email.com" dir="ltr" /><input type="password" id="stEmailPw" placeholder="' + esc(L('كلمة السر الحالية', 'Current password')) + '" /><button class="btn primary" id="stEmailSend" type="button">' + esc(L('إرسال رمز التأكيد', 'Send confirmation code')) + '</button>' +
         '<div id="stEmailStep2" hidden><input type="text" id="stEmailCode" inputmode="numeric" maxlength="6" placeholder="000000" dir="ltr" /><button class="btn primary" id="stEmailVerify" type="button">' + esc(L('تأكيد', 'Confirm')) + '</button></div></div>') + '</div>' +
       '<div class="card"><h3>' + esc(L('تغيير كلمة السر', 'Change password')) + '</h3><div class="field"><input type="password" id="stPwOld" placeholder="' + esc(L('كلمة السر الحالية', 'Current password')) + '" /><input type="password" id="stPwNew" placeholder="' + esc(L('كلمة السر الجديدة (8 حروف على الأقل)', 'New password (8+ chars)')) + '" /><button class="btn primary" id="stPwSave" type="button">' + esc(L('تغيير', 'Change')) + '</button></div></div>' +
       (sess.owner ? '' : '<div class="card danger-zone"><h3>' + esc(L('مسح الحساب', 'Delete account')) + '</h3><p class="muted">' + esc(L('هيتمسح حسابك وكل بوتاتك نهائي ومفيش رجوع.', 'Your account and all your bots will be permanently deleted.')) + '</p><div class="field"><input type="password" id="stDelPw" placeholder="' + esc(L('كلمة السر للتأكيد', 'Password to confirm')) + '" /><button class="btn danger" id="stDel" type="button">' + esc(L('مسح حسابي نهائي', 'Delete my account')) + '</button></div></div>'));
@@ -1156,14 +1189,14 @@
         URL.revokeObjectURL(url);
         run(async () => { const r = await api('/account/avatar', { method: 'POST', body: { image: c.toDataURL('image/jpeg', 0.85) } }); state.sess.avatar = r.avatar; drawAcct(); renderSettings(); }, L('اتغيّرت الصورة', 'Picture updated'));
       };
-      img.onerror = () => toast(L('الصورة مش مظبوطة', 'Invalid image'), 'err');
+      img.onerror = () => toast(L('الصورة غير صالحة', 'Invalid image'), 'err');
       img.src = url;
     });
-    el('avDel').addEventListener('click', () => run(async () => { await api('/account/avatar', { method: 'DELETE' }); state.sess.avatar = null; drawAcct(); renderSettings(); }, L('اتشالت الصورة', 'Picture removed')));
-    el('stNameSave').addEventListener('click', () => run(async () => { const v = el('stName').value.trim(); await api('/account/username', { method: 'POST', body: { username: v } }); state.sess.username = v; drawAcct(); }, L('اتغيّر اسم المستخدم', 'Username updated')));
+    el('avDel').addEventListener('click', () => run(async () => { await api('/account/avatar', { method: 'DELETE' }); state.sess.avatar = null; drawAcct(); renderSettings(); }, L('تمت إزالة الصورة', 'Picture removed')));
+    el('stNameSave').addEventListener('click', () => run(async () => { const v = el('stName').value.trim(); await api('/account/username', { method: 'POST', body: { username: v } }); state.sess.username = v; drawAcct(); }, L('تم تغيير اسم المستخدم', 'Username updated')));
     if (!sess.owner) {
       el('stEmailSend').addEventListener('click', () => run(async () => { await api('/account/email/start', { method: 'POST', body: { email: el('stEmail').value, password: el('stEmailPw').value } }); el('stEmailStep2').hidden = false; }, L('بعتنا كود على الإيميل الجديد', 'Code sent to the new email')));
-      el('stEmailVerify').addEventListener('click', () => run(async () => { await api('/account/email/verify', { method: 'POST', body: { code: el('stEmailCode').value } }); state.sess = await api('/session'); renderSettings(); }, L('اتغيّر الإيميل', 'Email updated')));
+      el('stEmailVerify').addEventListener('click', () => run(async () => { await api('/account/email/verify', { method: 'POST', body: { code: el('stEmailCode').value } }); state.sess = await api('/session'); renderSettings(); }, L('تم تغيير البريد الإلكتروني', 'Email updated')));
       el('stDel').addEventListener('click', () => { if (!confirm(L('متأكد؟ هيتمسح حسابك وكل بوتاتك.', 'Sure? Your account and bots will be deleted.'))) return; run(async () => { await api('/account/delete', { method: 'POST', body: { password: el('stDelPw').value } }); location.reload(); }); });
     }
     el('stPwSave').addEventListener('click', () => run(async () => { await api('/account/password-change', { method: 'POST', body: { current: el('stPwOld').value, password: el('stPwNew').value } }); el('stPwOld').value = ''; el('stPwNew').value = ''; }, L('اتغيّرت كلمة السر', 'Password changed')));
@@ -1196,12 +1229,12 @@
   const kv = (o) => Object.entries(o || {}).map(([k, v]) => k + ' ×' + v).join('، ');
   function alertHtml(a) {
     const rows = [
-      [L('اللي حصل', 'What happened'), ALERT_LABEL(a) + ' — ' + a.count + ' ' + L('في', 'in') + ' ' + a.windowSec + ' ' + L('ثانية', 'sec')],
+      [L('ماذا حدث', 'What happened'), ALERT_LABEL(a) + ' — ' + a.count + ' ' + L('في', 'in') + ' ' + a.windowSec + ' ' + L('ثانية', 'sec')],
       [L('السيرفر', 'Server'), a.guild],
       [L('الوقت', 'When'), fmtT(a.from) + (a.to - a.from > 1000 ? ' → ' + fmtT(a.to) : '')]
     ];
     if (a.commands && Object.keys(a.commands).length) rows.push([L('الأمر', 'Command'), kv(a.commands)]);
-    if (a.actors && Object.keys(a.actors).length) rows.push([L('اللي نفّذ', 'Run by'), kv(a.actors)]);
+    if (a.actors && Object.keys(a.actors).length) rows.push([L('المنفِّذ', 'Run by'), kv(a.actors)]);
     if (a.channels && Object.keys(a.channels).length) rows.push([L('الرومات', 'Channels'), Object.entries(a.channels).map(([k, v]) => '#' + k + ' ×' + v).join('، ')]);
     if (a.targets && a.targets.length) rows.push([L('المستهدفين', 'Targets'), a.targets.join('، ')]);
     return '<div class="watch-alert' + (a.read ? '' : ' unread') + '">' + rows.map((r) => '<div><strong>' + esc(r[0]) + ':</strong> <span dir="auto">' + esc(r[1]) + '</span></div>').join('') + '</div>';
@@ -1221,9 +1254,9 @@
     const unread = al.filter((a) => !a.read).length;
     return '<div class="bot-watch"><div class="watch-head"><strong>' + esc(L('تنبيهات النشاط المشبوه', 'Suspicious activity alerts')) + '</strong>' + (unread ? ' <span class="pill err">' + unread + '</span>' : '') +
       (unread ? ' <button class="btn ghost small" data-adm="readalerts" data-id="' + esc(botId) + '">' + esc(L('تمت القراءة', 'Mark read')) + '</button>' : '') + '</div>' +
-      (al.length ? al.slice(0, 10).map(alertHtml).join('') : '<p class="muted small">' + esc(L('مفيش تنبيهات.', 'No alerts.')) + '</p>') +
+      (al.length ? al.slice(0, 10).map(alertHtml).join('') : '<p class="muted small">' + esc(L('لا توجد تنبيهات.', 'No alerts.')) + '</p>') +
       '<details class="watch-log"><summary>' + esc(L('سجل نشاط البوت', 'Bot activity log')) + ' (' + ev.length + ')</summary>' +
-      (ev.length ? ev.map(eventHtml).join('') : '<p class="muted small">' + esc(L('مفيش نشاط متسجل لسه.', 'No activity recorded yet.')) + '</p>') + '</details></div>';
+      (ev.length ? ev.map(eventHtml).join('') : '<p class="muted small">' + esc(L('لا يوجد نشاط مسجّل بعد.', 'No activity recorded yet.')) + '</p>') + '</details></div>';
   }
 
   // --- الراديو (بث إذاعي عام: إذاعة القرآن الكريم من القاهرة + ميجا إف إم)
@@ -1238,7 +1271,7 @@
       a.addEventListener('playing', () => { radio.err[st.id] = ''; radioPaint(); });
       a.addEventListener('waiting', radioPaint);
       a.addEventListener('pause', radioPaint);
-      a.addEventListener('error', () => { radio.err[st.id] = L('مقدرتش أشغّل البث دلوقتي. جرّب تاني.', 'Could not play the stream right now. Try again.'); if (radio.playing === st.id) radio.playing = null; radioPaint(); });
+      a.addEventListener('error', () => { radio.err[st.id] = L('تعذّر تشغيل البث الآن. حاول مرة أخرى.', 'Could not play the stream right now. Try again.'); if (radio.playing === st.id) radio.playing = null; radioPaint(); });
       radio.audio[st.id] = a;
     }
     return radio.audio[st.id];
@@ -1259,7 +1292,7 @@
       const on = radio.playing === st.id; const a = radio.audio[st.id];
       b.textContent = on ? '⏸ ' + L('إيقاف', 'Pause') : '▶ ' + L('تشغيل', 'Play');
       const stt = document.querySelector('[data-radio-state="' + st.id + '"]');
-      if (stt) stt.textContent = radio.err[st.id] || (on ? (a && !a.paused && a.readyState >= 3 ? L('شغّال دلوقتي', 'Now playing') : L('بيتحمّل...', 'Loading...')) : L('واقف', 'Stopped'));
+      if (stt) stt.textContent = radio.err[st.id] || (on ? (a && !a.paused && a.readyState >= 3 ? L('يعمل الآن', 'Now playing') : L('جارٍ التحميل...', 'Loading...')) : L('متوقف', 'Stopped'));
       const mb = document.querySelector('[data-radio-mute="' + st.id + '"]');
       if (mb) { const m = radio.muted[st.id] || radio.vol === 0; mb.textContent = m ? '🔇 ' + L('إلغاء الكتم', 'Unmute') : '🔊 ' + L('كتم', 'Mute'); mb.classList.toggle('muted', m); }
       const vs = document.querySelector('[data-radio-vol="' + st.id + '"]'); if (vs) vs.value = Math.round(radio.vol * 100);
@@ -1301,8 +1334,7 @@
     state.sess = await api('/session');
     if (!state.sess.termsAccepted) await showTerms();
     drawAcct();
-    await refreshStaffState();
-    await refreshBots(true);
+    await Promise.all([refreshStaffState(), refreshBots(true)]);
     await goPage('bots');
     startPolling();
   }
