@@ -10,7 +10,7 @@
   const el = (id) => document.getElementById(id);
   const PAGE_TITLES = {
     bots: 'nav.bots', add: 'nav.add', commands: 'nav.commands', status: 'nav.status',
-    plans: 'nav.plans', devs: 'nav.devs', filter: 'nav.filter', autoreplies: 'nav.autoreplies', about: 'nav.about', 'staff-admin': 'nav.siteAdmin', 'staff-visits': 'nav.siteVisits', 'staff-accounts': 'nav.siteAccounts', 'staff-perms': 'nav.sitePerms', welcome: 'nav.welcome', replies: 'nav.replies', settings: 'nav.settings', radio: 'nav.radio'
+    plans: 'nav.plans', 'staff-plans': 'nav.staffPlans', devs: 'nav.devs', filter: 'nav.filter', autoreplies: 'nav.autoreplies', about: 'nav.about', 'staff-admin': 'nav.siteAdmin', 'staff-visits': 'nav.siteVisits', 'staff-accounts': 'nav.siteAccounts', 'staff-perms': 'nav.sitePerms', welcome: 'nav.welcome', replies: 'nav.replies', settings: 'nav.settings', radio: 'nav.radio'
   };
 
   function esc(value) {
@@ -283,15 +283,19 @@
     ];
     const cards = data.plans.map((p) => {
       const isCur = cur.id === p.id;
-      const btn = isCur ? '<button class="btn ghost full" disabled>' + esc(L('خطتك الحالية', 'Your current plan')) + '</button>' : '';
+      const isReq = cur.request && cur.request.plan === p.id;
+      const btn = isCur ? '<button class="btn ghost full" disabled>' + esc(L('خطتك الحالية', 'Your current plan')) + '</button>'
+        : !p.price || cur.id === 'owner' ? ''
+        : isReq ? '<button class="btn ghost full" disabled>' + esc(L('تم إرسال طلبك', 'Request sent')) + '</button>'
+        : '<button class="btn primary full" data-plan-req="' + p.id + '">' + esc(L('اشترك الآن', 'Subscribe')) + '</button>';
       return '<div class="card plan-card' + (isCur ? ' current' : '') + (p.id === 'premium' ? ' best' : '') + '">' +
         '<h3>' + esc(planName(p.id)) + '</h3>' +
         '<div class="plan-price">' + (p.price ? '$' + p.price + '<small>' + esc(L(' / شهرياً', ' / month')) + '</small>' : esc(L('مجاناً', 'Free')) + ' <small>$0</small>') + '</div>' +
         '<ul class="plan-list">' + feats(p).map((f) => '<li>' + esc(f) + '</li>').join('') + '</ul>' + btn + '</div>';
     }).join('');
     setPageHtml('plans',
-      '<div class="card"><p>' + esc(L('خطتك الحالية: ', 'Current plan: ')) + '<strong>' + esc(planName(cur.id)) + '</strong> · ' + esc(L('البوتات ', 'Bots ')) + cur.usage.bots + '/' + (cur.limits.bots > 9999 ? '∞' : cur.limits.bots) + ' · ' + esc(L('الردود التلقائية ', 'Auto-replies ')) + cur.usage.rules + '/' + (cur.limits.rules > 9999 ? '∞' : cur.limits.rules) + '</p>' +
-      '<p class="muted small">' + esc(L('الدفع الإلكتروني غير مفعّل بعد.', 'Online payment is not active yet.')) + '</p></div>' +
+      '<div class="card"><p>' + esc(L('خطتك الحالية: ', 'Current plan: ')) + '<strong>' + esc(planName(cur.id)) + '</strong> · ' + esc(L('البوتات ', 'Bots ')) + cur.usage.bots + '/' + (cur.limits.bots > 9999 ? '∞' : cur.limits.bots) + ' · ' + esc(L('الردود التلقائية ', 'Auto-replies ')) + cur.usage.rules + '/' + (cur.limits.rules > 9999 ? '∞' : cur.limits.rules) + (cur.end ? ' · ' + esc(L('ينتهي الاشتراك: ', 'Ends: ')) + esc(fmtDateTime(cur.end)) : '') + '</p>' +
+      '<p class="muted small">' + esc(L('الدفع الإلكتروني غير مفعّل بعد. عند الضغط على «اشترك الآن» يصل طلبك إلى إدارة الموقع وسيتم التواصل معك.', 'Online payment is not active yet. Subscribing sends a request to the site admin, who will contact you.')) + '</p></div>' +
       '<div class="plans-grid">' + cards + '</div>');
   }
 
@@ -378,12 +382,12 @@
   function renderAbout() { el('aboutBody').innerHTML = t('about.html'); }
 
   // ---------- staff ----------
-  const SEC_OF = { 'staff-admin': 'site', 'staff-visits': 'visitlog', 'staff-accounts': 'accounts', 'staff-perms': 'perms' };
+  const SEC_OF = { 'staff-plans': 'accounts', 'staff-admin': 'site', 'staff-visits': 'visitlog', 'staff-accounts': 'accounts', 'staff-perms': 'perms' };
   const lockedOut = (err) => { if (err.code === 'forbidden' || err.code === 'locked') { refreshStaffState(); goPage('bots'); return true; } return false; };
   function updateStaffNav() {
     const sec = state.staff.sections || {};
     let any = false;
-    document.querySelectorAll('#staffNav [data-sec]').forEach((b) => { const ok = sec[b.dataset.sec] && sec[b.dataset.sec] !== 'none'; b.hidden = !ok; if (ok) any = true; });
+    document.querySelectorAll('#staffNav [data-sec]').forEach((b) => { const ok = sec[b.dataset.sec] && sec[b.dataset.sec] !== 'none' && (!b.dataset.owner || state.staff.owner); b.hidden = !ok; if (ok) any = true; });
     el('staffNav').hidden = !any;
   }
   async function refreshStaffState() {
@@ -491,9 +495,8 @@
       el('accountsList').innerHTML = data.accounts.map((a) => {
         const em = state.acct.emails[a.id]; const tp = state.acct.temps[a.id];
         const badge = a.banned ? '<span class="acct-badge" style="background:rgba(255,95,109,.2);color:#ff5f6d">' + esc(t('staff.banned')) + '</span>' : a.isOwner ? '<span class="acct-badge">' + esc(t('staff.owner')) + '</span>' : a.isAdmin ? '<span class="acct-badge">' + esc(t('staff.admin')) + '</span>' : '';
-        const planSel = data.owner && !a.isOwner ? '<div class="field" style="margin:8px 0"><span class="muted small">' + esc(L('الخطة', 'Plan')) + '</span><select data-plan-for="' + esc(a.id) + '">' + ['free', 'starter', 'premium'].map((p) => '<option value="' + p + '"' + ((a.plan || 'free') === p ? ' selected' : '') + '>' + esc(planName(p)) + '</option>').join('') + '</select></div>' : '';
         const b = (act, label, cls) => '<button class="btn ' + (cls || 'ghost') + ' small" data-acc="' + act + '" data-id="' + esc(a.id) + '" data-name="' + esc(a.username) + '">' + esc(label) + '</button>';
-        return '<div class="card admin-row"><div class="admin-head"><div class="bot-meta"><strong>' + esc(a.username) + ' ' + badge + '</strong><small>' + esc(t('staff.bots', { n: a.botCount, m: a.running })) + ' · ' + esc(fmtDateTime(a.createdAt)) + ' · ' + esc(planName(a.isOwner ? 'owner' : (a.plan || 'free'))) + '</small></div></div>' + planSel +
+        return '<div class="card admin-row"><div class="admin-head"><div class="bot-meta"><strong>' + esc(a.username) + ' ' + badge + '</strong><small>' + esc(t('staff.bots', { n: a.botCount, m: a.running })) + ' · ' + esc(fmtDateTime(a.createdAt)) + ' · ' + esc(planName(a.isOwner ? 'owner' : (a.plan || 'free'))) + '</small></div></div>' +
           (em ? '<div class="token-box" dir="ltr"><code>' + esc(em) + '</code></div>' : '') +
           (tp ? '<div class="token-box" dir="ltr"><span class="lbl">' + esc(t('staff.tempPass')) + '</span><code>' + esc(tp) + '</code><button class="btn ghost small" data-acc="copytmp" data-id="' + esc(a.id) + '">' + esc(t('act.copy')) + '</button></div>' : '') +
           (a.isOwner ? '' : '<div class="bot-actions">' +
@@ -533,6 +536,46 @@
       }
     } catch (err) { if (!err.unauthorized && !lockedOut(err)) toast(err.message, 'err'); }
     renderAccounts();
+  }
+
+  // ----- إضافة خطط (للمالك) -----
+  const fmtDay = (ms) => ms ? new Date(ms).toLocaleDateString(locale(), { year: 'numeric', month: '2-digit', day: '2-digit' }) : '—';
+  const MONTH_LBL = { 1: ['شهر', '1 month'], 2: ['شهرين', '2 months'], 6: ['6 شهور', '6 months'], 12: ['سنة', '1 year'] };
+  const monthOpts = (sel) => [1, 2, 6, 12].map((m) => '<option value="' + m + '"' + (m === sel ? ' selected' : '') + '>' + esc(L(MONTH_LBL[m][0], MONTH_LBL[m][1])) + '</option>').join('');
+  async function renderStaffPlans() {
+    let data;
+    try { data = await api('/staff/plans'); } catch (err) { if (lockedOut(err)) return; if (!err.unauthorized) toast(err.message, 'err'); return; }
+    const keep = { u: (el('spUser') || {}).value || '', p: (el('spPlan') || {}).value || 'starter', m: Number((el('spMonths') || {}).value) || 1 };
+    const row = (cells) => '<div class="card admin-row" style="margin-bottom:10px">' + cells + '</div>';
+    const kv = (k, v) => '<div class="muted small">' + esc(k) + ': <strong style="color:var(--text)">' + esc(v) + '</strong></div>';
+    const html =
+      '<div class="card"><h3>' + esc(L('إضافة خطة لحساب', 'Add a plan to an account')) + '</h3>' +
+      '<label class="field"><span>' + esc(L('الحساب (اسم المستخدم)', 'Account (username)')) + '</span><input type="text" id="spUser" value="' + esc(keep.u) + '" /></label>' +
+      '<label class="field"><span>' + esc(L('الخطة', 'Plan')) + '</span><select id="spPlan"><option value="starter"' + (keep.p === 'starter' ? ' selected' : '') + '>' + esc(planName('starter')) + '</option><option value="premium"' + (keep.p === 'premium' ? ' selected' : '') + '>' + esc(planName('premium')) + '</option></select></label>' +
+      '<label class="field"><span>' + esc(L('المدة', 'Duration')) + '</span><select id="spMonths">' + monthOpts(keep.m) + '</select></label>' +
+      '<button class="btn primary full" id="spAdd" type="button">' + esc(L('إضافة الخطة', 'Add plan')) + '</button></div>' +
+      '<h3 style="margin:18px 0 8px">' + esc(L('الطلبات المقدمة', 'Submitted requests')) + ' (' + data.requests.length + ')</h3>' +
+      (data.requests.length ? data.requests.map((r) => row('<strong>' + esc(r.username) + '</strong>' + kv(L('الخطة المطلوبة', 'Requested plan'), planName(r.plan)) + kv(L('التاريخ', 'Date'), fmtDateTime(r.at)) +
+        '<div class="bot-actions" style="margin-top:8px"><select data-sp-months="' + esc(r.id) + '">' + monthOpts(1) + '</select><button class="btn primary small" data-sp="approve" data-id="' + esc(r.id) + '">' + esc(L('موافق', 'Approve')) + '</button><button class="btn danger small" data-sp="reject" data-id="' + esc(r.id) + '">' + esc(L('رفض', 'Reject')) + '</button></div>')).join('') : '<div class="card"><p class="muted">' + esc(L('لا توجد طلبات.', 'No requests.')) + '</p></div>') +
+      '<h3 style="margin:18px 0 8px">' + esc(L('الخطط الحالية', 'Current plans')) + ' (' + data.subs.length + ')</h3>' +
+      (data.subs.length ? data.subs.map((s) => row('<strong>' + esc(s.username) + '</strong>' + kv(L('البوتات الشغالة', 'Running bots'), s.running + ' / ' + s.bots) + kv(L('الخطة', 'Plan'), planName(s.plan)) + kv(L('مدة الاشتراك', 'Duration'), s.months ? L(MONTH_LBL[s.months] ? MONTH_LBL[s.months][0] : s.months + ' شهر', MONTH_LBL[s.months] ? MONTH_LBL[s.months][1] : s.months + ' months') : '—') + kv(L('البداية', 'Start'), fmtDay(s.start)) + kv(L('النهاية', 'End'), fmtDay(s.end)) +
+        '<div class="bot-actions" style="margin-top:8px"><button class="btn danger small" data-sp="cancel" data-id="' + esc(s.id) + '" data-name="' + esc(s.username) + '">' + esc(L('إلغاء الاشتراك', 'Cancel subscription')) + '</button></div>')).join('') : '<div class="card"><p class="muted">' + esc(L('لا توجد اشتراكات حالية.', 'No active subscriptions.')) + '</p></div>');
+    el('staffPlansBody').innerHTML = html;
+  }
+  async function staffPlanAction(act, id, name) {
+    try {
+      if (act === 'approve') { const m = Number((document.querySelector('select[data-sp-months="' + id + '"]') || {}).value) || 1; await api('/staff/plans/' + encodeURIComponent(id) + '/approve', { method: 'POST', body: { months: m } }); toast(L('تم تفعيل الخطة', 'Plan activated'), 'ok'); }
+      else if (act === 'reject') { await api('/staff/plans/' + encodeURIComponent(id) + '/reject', { method: 'POST' }); }
+      else if (act === 'cancel') { if (!window.confirm(L('إلغاء اشتراك ' + name + '؟', 'Cancel the subscription of ' + name + '?'))) return; await api('/staff/plans/' + encodeURIComponent(id) + '/cancel', { method: 'POST' }); toast(L('تم إلغاء الاشتراك', 'Subscription canceled'), 'ok'); }
+    } catch (err) { if (!err.unauthorized && !lockedOut(err)) toast(err.message, 'err'); }
+    renderStaffPlans();
+  }
+  async function staffPlanAdd() {
+    try {
+      await api('/staff/plans/add', { method: 'POST', body: { username: el('spUser').value, plan: el('spPlan').value, months: Number(el('spMonths').value) } });
+      toast(L('تمت إضافة الخطة', 'Plan added'), 'ok'); el('spUser').value = '';
+    } catch (err) { if (!err.unauthorized && !lockedOut(err)) toast(err.message, 'err'); }
+    renderStaffPlans();
   }
 
   // ----- إدارة صلاحيات -----
@@ -613,6 +656,7 @@
     if (state.page === 'staff-admin') renderAdmin();
     if (state.page === 'staff-visits') renderVisits();
     if (state.page === 'staff-accounts') renderAccounts();
+    if (state.page === 'staff-plans') renderStaffPlans();
     if (state.page === 'staff-perms') renderPerms();
   }
 
@@ -1080,16 +1124,16 @@
       const b = event.target.closest('button[data-acc]');
       if (b) accountAction(b.dataset.acc, b.dataset.id, b.dataset.name, b.dataset.plan);
     });
-    el('accountsList').addEventListener('change', async (event) => {
-      const s = event.target.closest('select[data-plan-for]');
-      if (!s) return;
-      try { await api('/staff/accounts/' + encodeURIComponent(s.dataset.planFor) + '/plan', { method: 'POST', body: { plan: s.value } }); toast(L('تم تغيير الخطة', 'Plan updated'), 'ok'); } catch (err) { if (!err.unauthorized) toast(err.message, 'err'); }
-      renderAccounts();
-    });
     document.addEventListener('click', (event) => {
       if (event.target.closest('[data-goto-plans]')) goPage('plans');
+      const r = event.target.closest('[data-plan-req]');
+      if (r) { r.disabled = true; api('/plans/request', { method: 'POST', body: { plan: r.dataset.planReq } }).then(() => { toast(L('تم إرسال طلبك إلى الإدارة', 'Request sent'), 'ok'); renderPlans(); }).catch((err) => { r.disabled = false; if (!err.unauthorized) toast(err.message, 'err'); }); }
     });
     el('accountsRefresh').addEventListener('click', renderAccounts);
+    el('staffPlansBody').addEventListener('click', (event) => {
+      const b = event.target.closest('[data-sp]'); if (b) return staffPlanAction(b.dataset.sp, b.dataset.id, b.dataset.name);
+      if (event.target.closest('#spAdd')) staffPlanAdd();
+    });
     document.querySelector('#page-staff-perms').addEventListener('click', (event) => {
       const b = event.target.closest('button[data-perm]');
       if (b) permAction(b.dataset.perm, b.dataset.id);

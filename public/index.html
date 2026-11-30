@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <script>try{var th=localStorage.getItem("bp_theme");if(th)document.documentElement.setAttribute("data-theme",th)}catch(e){}</script>
-  <link rel="stylesheet" href="/style.css?v=20261130d" />
+  <link rel="stylesheet" href="/style.css?v=20261130f" />
 </head>
 <body>
   <div class="login-screen" id="loginScreen">
@@ -81,13 +81,6 @@
         </div>
       </div>
 
-      <div class="staff-nav" id="staffNav" hidden>
-        <button class="nav-item staff" data-page="staff-admin" data-sec="site"><span class="ico">🛡</span> <span data-i18n="nav.siteAdmin">إدارة الموقع</span></button>
-        <button class="nav-item staff" data-page="staff-visits" data-sec="visitlog"><span class="ico">👁</span> <span data-i18n="nav.siteVisits">إدارة الزيارات</span></button>
-        <button class="nav-item staff" data-page="staff-accounts" data-sec="accounts"><span class="ico">👥</span> <span data-i18n="nav.siteAccounts">الحسابات</span></button>
-        <button class="nav-item staff" data-page="staff-perms" data-sec="perms"><span class="ico">🔑</span> <span data-i18n="nav.sitePerms">إدارة صلاحيات</span></button>
-      </div>
-
       <nav class="nav">
         <button class="nav-item" data-page="bots"><span class="ico">▦</span> <span data-i18n="nav.bots">قائمة بوتاتي</span></button>
         <button class="nav-item" data-page="add"><span class="ico">＋</span> <span data-i18n="nav.add">إضافة بوت</span></button>
@@ -102,6 +95,14 @@
         <button class="nav-item" data-page="devs"><span class="ico">⌘</span> <span data-i18n="nav.devs">المطورين</span></button>
         <button class="nav-item" data-page="about"><span class="ico">ⓘ</span> <span data-i18n="nav.about">حول الموقع</span></button>
       </nav>
+
+      <div class="staff-nav" id="staffNav" hidden>
+        <button class="nav-item staff" data-page="staff-admin" data-sec="site"><span class="ico">🛡</span> <span data-i18n="nav.siteAdmin">إدارة الموقع</span></button>
+        <button class="nav-item staff" data-page="staff-visits" data-sec="visitlog"><span class="ico">👁</span> <span data-i18n="nav.siteVisits">إدارة الزيارات</span></button>
+        <button class="nav-item staff" data-page="staff-accounts" data-sec="accounts"><span class="ico">👥</span> <span data-i18n="nav.siteAccounts">الحسابات</span></button>
+        <button class="nav-item staff" data-page="staff-plans" data-sec="accounts" data-owner="1"><span class="ico">★</span> <span data-i18n="nav.staffPlans">إضافة خطط</span></button>
+        <button class="nav-item staff" data-page="staff-perms" data-sec="perms"><span class="ico">🔑</span> <span data-i18n="nav.sitePerms">إدارة صلاحيات</span></button>
+      </div>
 
       <div class="sidebar-foot">
         <div class="server-state"><span class="dot" id="serverDot"></span><span id="serverState">…</span></div>
@@ -362,6 +363,7 @@
       </section>
 
       <!-- إدارة صلاحيات -->
+      <section class="page" id="page-staff-plans" hidden><div id="staffPlansBody"></div></section>
       <section class="page" id="page-staff-perms" hidden>
         <div class="page-head">
           <div>
@@ -404,7 +406,7 @@
   </div>
 
   <div class="toast" id="toast" hidden></div>
-  <script src="/i18n.js?v=20261130d"></script>
-  <script src="/app.js?v=20261130d"></script>
+  <script src="/i18n.js?v=20261130f"></script>
+  <script src="/app.js?v=20261130f"></script>
 </body>
 </html>

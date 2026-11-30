@@ -111,7 +111,7 @@ function planInfo(uid) {
   const lim = plans.limitsFor(u, isOwner(u));
   const db = store.readDb();
   const mine = db.bots.filter((b) => ownerOf(b) === uid);
-  return { id: lim.id, limits: { bots: lim.bots, rules: lim.rules, adMin: lim.adMin, status: lim.status, text: lim.text }, usage: { bots: mine.length, rules: mine.reduce((n, b) => n + (Array.isArray(b.autoReplies) ? b.autoReplies.length : 0), 0) }, request: u && u.planRequest ? u.planRequest : null };
+  return { id: lim.id, limits: { bots: lim.bots, rules: lim.rules, adMin: lim.adMin, status: lim.status, text: lim.text }, usage: { bots: mine.length, rules: mine.reduce((n, b) => n + (Array.isArray(b.autoReplies) ? b.autoReplies.length : 0), 0) }, request: u && u.planRequest ? u.planRequest : null, end: u && u.plan && u.planEnd && Date.now() <= u.planEnd ? u.planEnd : null };
 }
 function isOwner(u) { return !!(u && u.email && u.email === ownerEmail()); }
 
@@ -894,17 +894,83 @@ function targetUser(req, res) {
 app.get('/api/plans', (req, res) => {
   res.json({ plans: Object.values(plans.PLANS), current: planInfo(req.uid) });
 });
-app.post('/api/staff/accounts/:id/plan', requireSection('accounts', true), (req, res) => {
-  const u = targetUser(req, res); if (!u) return;
-  const p = String((req.body || {}).plan || '');
-  if (!plans.IDS.includes(p)) return res.status(400).json({ error: 'خطة غير صحيحة' });
-  accounts.setFlag(u.id, 'plan', p === 'free' ? null : p);
+const MONTHS = [1, 2, 6, 12];
+function grantPlan(u, plan, months) {
+  const start = new Date(); const end = new Date(start); end.setMonth(end.getMonth() + months);
+  accounts.setFlag(u.id, 'plan', plan);
+  accounts.setFlag(u.id, 'planMonths', months);
+  accounts.setFlag(u.id, 'planStart', start.getTime());
+  accounts.setFlag(u.id, 'planEnd', end.getTime());
   accounts.setFlag(u.id, 'planRequest', null);
-  activity.log(actorName(req), 'plan_set', u.username, p);
-  // طبّق الحالة فوراً على بوتات الحساب
-  for (const b of store.readDb().bots) if (b.ownerId === u.id) manager.applyPresence(b.id, b);
+  reapplyPresence(u.id);
+}
+function clearPlan(u) {
+  for (const k of ['plan', 'planMonths', 'planStart', 'planEnd', 'planRequest']) accounts.setFlag(u.id, k, null);
+  reapplyPresence(u.id);
+}
+function reapplyPresence(uid) { for (const b of store.readDb().bots) if (b.ownerId === uid) manager.applyPresence(b.id, b); }
+// انتهاء الاشتراكات
+function sweepPlans() {
+  for (const u of accounts.listUsers()) {
+    const full = accounts.byId(u.id);
+    if (full && full.plan && full.planEnd && Date.now() > full.planEnd) { activity.log('system', 'plan_expired', full.username, full.plan); clearPlan(full); }
+  }
+}
+setInterval(sweepPlans, 10 * 60 * 1000);
+setTimeout(sweepPlans, 5000);
+
+app.post('/api/plans/request', (req, res) => {
+  const u = needUser(req, res); if (!u) return;
+  const p = String((req.body || {}).plan || '');
+  if (!['starter', 'premium'].includes(p)) return res.status(400).json({ error: 'اختر خطة صحيحة' });
+  if (plans.limitsFor(u, isOwner(u)).id === p) return res.status(400).json({ error: 'هذه خطتك الحالية بالفعل' });
+  accounts.setFlag(u.id, 'planRequest', { plan: p, at: Date.now() });
+  activity.log(u.username, 'plan_request', u.username, p);
   res.json({ ok: true });
 });
+
+app.get('/api/staff/plans', requireSection('accounts', true), (req, res) => {
+  const bots = store.readDb().bots;
+  const users = accounts.listUsers().map((x) => accounts.byId(x.id)).filter((u) => u && !isOwner(u));
+  res.json({
+    requests: users.filter((u) => u.planRequest).map((u) => ({ id: u.id, username: u.username, plan: u.planRequest.plan, at: u.planRequest.at })),
+    subs: users.filter((u) => u.plan && u.planEnd && Date.now() <= u.planEnd).map((u) => { const mine = bots.filter((b) => b.ownerId === u.id); return { id: u.id, username: u.username, plan: u.plan, months: u.planMonths || 0, start: u.planStart || null, end: u.planEnd, bots: mine.length, running: mine.filter(isRunning).length }; })
+  });
+});
+app.post('/api/staff/plans/add', requireSection('accounts', true), (req, res) => {
+  const b = req.body || {};
+  const u = accounts.findByName ? accounts.findByName(String(b.username || '').trim()) : null;
+  if (!u) return res.status(404).json({ error: 'الحساب غير موجود' });
+  if (isOwner(u)) return res.status(403).json({ error: 'لا يمكن تنفيذ ذلك على حساب المالك' });
+  const plan = String(b.plan || ''); const months = Number(b.months);
+  if (!['starter', 'premium'].includes(plan)) return res.status(400).json({ error: 'خطة غير صحيحة' });
+  if (!MONTHS.includes(months)) return res.status(400).json({ error: 'مدة غير صحيحة' });
+  grantPlan(u, plan, months);
+  activity.log(actorName(req), 'plan_set', u.username, plan + ' ' + months);
+  res.json({ ok: true });
+});
+app.post('/api/staff/plans/:id/approve', requireSection('accounts', true), (req, res) => {
+  const u = targetUser(req, res); if (!u) return;
+  if (!u.planRequest) return res.status(400).json({ error: 'لا يوجد طلب لهذا الحساب' });
+  const months = Number((req.body || {}).months) || 1;
+  if (!MONTHS.includes(months)) return res.status(400).json({ error: 'مدة غير صحيحة' });
+  grantPlan(u, u.planRequest.plan, months);
+  activity.log(actorName(req), 'plan_set', u.username, u.plan + ' ' + months);
+  res.json({ ok: true });
+});
+app.post('/api/staff/plans/:id/reject', requireSection('accounts', true), (req, res) => {
+  const u = targetUser(req, res); if (!u) return;
+  accounts.setFlag(u.id, 'planRequest', null);
+  activity.log(actorName(req), 'plan_reject', u.username);
+  res.json({ ok: true });
+});
+app.post('/api/staff/plans/:id/cancel', requireSection('accounts', true), (req, res) => {
+  const u = targetUser(req, res); if (!u) return;
+  clearPlan(u);
+  activity.log(actorName(req), 'plan_cancel', u.username);
+  res.json({ ok: true });
+});
+
 app.post('/api/staff/accounts/:id/stop-bots', requireSection('accounts'), (req, res) => {
   const u = targetUser(req, res); if (!u) return;
   const db = store.readDb(); let n = 0;
