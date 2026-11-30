@@ -894,14 +894,6 @@ function targetUser(req, res) {
 app.get('/api/plans', (req, res) => {
   res.json({ plans: Object.values(plans.PLANS), current: planInfo(req.uid) });
 });
-app.post('/api/plans/request', (req, res) => {
-  const u = needUser(req, res); if (!u) return;
-  const p = String((req.body || {}).plan || '');
-  if (!plans.IDS.includes(p) || p === (u.plan || 'free')) return res.status(400).json({ error: 'اختر خطة مختلفة عن خطتك الحالية' });
-  accounts.setFlag(u.id, 'planRequest', { plan: p, at: Date.now() });
-  activity.log(u.username, 'plan_request', u.username, p);
-  res.json({ ok: true, request: { plan: p } });
-});
 app.post('/api/staff/accounts/:id/plan', requireSection('accounts', true), (req, res) => {
   const u = targetUser(req, res); if (!u) return;
   const p = String((req.body || {}).plan || '');
@@ -913,12 +905,6 @@ app.post('/api/staff/accounts/:id/plan', requireSection('accounts', true), (req,
   for (const b of store.readDb().bots) if (b.ownerId === u.id) manager.applyPresence(b.id, b);
   res.json({ ok: true });
 });
-app.post('/api/staff/accounts/:id/plan-dismiss', requireSection('accounts', true), (req, res) => {
-  const u = targetUser(req, res); if (!u) return;
-  accounts.setFlag(u.id, 'planRequest', null);
-  res.json({ ok: true });
-});
-
 app.post('/api/staff/accounts/:id/stop-bots', requireSection('accounts'), (req, res) => {
   const u = targetUser(req, res); if (!u) return;
   const db = store.readDb(); let n = 0;

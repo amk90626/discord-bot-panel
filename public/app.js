@@ -281,14 +281,9 @@
       yes(p.status) + ' ' + L('تغيير حالة الاتصال (متصل / خامل / غير مرئي)', 'Change online status'),
       yes(p.text) + ' ' + L('تغيير الحالة المخصصة (النص)', 'Change custom text status')
     ];
-    const req = cur.request;
     const cards = data.plans.map((p) => {
       const isCur = cur.id === p.id;
-      const isReq = req && req.plan === p.id;
-      const btn = isCur ? '<button class="btn ghost full" disabled>' + esc(L('خطتك الحالية', 'Your current plan')) + '</button>'
-        : cur.id === 'owner' ? ''
-        : isReq ? '<button class="btn ghost full" disabled>' + esc(L('تم إرسال طلبك', 'Request sent')) + '</button>'
-        : '<button class="btn primary full" data-plan-req="' + p.id + '">' + esc(p.price ? L('اشترك الآن', 'Subscribe') : L('العودة للمجانية', 'Switch to Free')) + '</button>';
+      const btn = isCur ? '<button class="btn ghost full" disabled>' + esc(L('خطتك الحالية', 'Your current plan')) + '</button>' : '';
       return '<div class="card plan-card' + (isCur ? ' current' : '') + (p.id === 'premium' ? ' best' : '') + '">' +
         '<h3>' + esc(planName(p.id)) + '</h3>' +
         '<div class="plan-price">' + (p.price ? '$' + p.price + '<small>' + esc(L(' / شهرياً', ' / month')) + '</small>' : esc(L('مجاناً', 'Free')) + ' <small>$0</small>') + '</div>' +
@@ -296,8 +291,7 @@
     }).join('');
     setPageHtml('plans',
       '<div class="card"><p>' + esc(L('خطتك الحالية: ', 'Current plan: ')) + '<strong>' + esc(planName(cur.id)) + '</strong> · ' + esc(L('البوتات ', 'Bots ')) + cur.usage.bots + '/' + (cur.limits.bots > 9999 ? '∞' : cur.limits.bots) + ' · ' + esc(L('الردود التلقائية ', 'Auto-replies ')) + cur.usage.rules + '/' + (cur.limits.rules > 9999 ? '∞' : cur.limits.rules) + '</p>' +
-      '<p class="muted small">' + esc(L('الدفع الإلكتروني غير مفعّل بعد. عند الضغط على «اشترك الآن» يصل طلبك إلى مالك الموقع، وسيفعّل لك الخطة بعد الاتفاق معك.', 'Online payment is not active yet. Subscribing sends a request to the site owner, who will activate your plan.')) + '</p>' +
-      (req ? '<p class="bot-error" style="border-color:rgba(255,200,87,.4);color:#ffc857">' + esc(L('طلبك قيد المراجعة: ', 'Your request is pending: ') + planName(req.plan)) + '</p>' : '') + '</div>' +
+      '<p class="muted small">' + esc(L('الدفع الإلكتروني غير مفعّل بعد.', 'Online payment is not active yet.')) + '</p></div>' +
       '<div class="plans-grid">' + cards + '</div>');
   }
 
@@ -498,9 +492,8 @@
         const em = state.acct.emails[a.id]; const tp = state.acct.temps[a.id];
         const badge = a.banned ? '<span class="acct-badge" style="background:rgba(255,95,109,.2);color:#ff5f6d">' + esc(t('staff.banned')) + '</span>' : a.isOwner ? '<span class="acct-badge">' + esc(t('staff.owner')) + '</span>' : a.isAdmin ? '<span class="acct-badge">' + esc(t('staff.admin')) + '</span>' : '';
         const planSel = data.owner && !a.isOwner ? '<div class="field" style="margin:8px 0"><span class="muted small">' + esc(L('الخطة', 'Plan')) + '</span><select data-plan-for="' + esc(a.id) + '">' + ['free', 'starter', 'premium'].map((p) => '<option value="' + p + '"' + ((a.plan || 'free') === p ? ' selected' : '') + '>' + esc(planName(p)) + '</option>').join('') + '</select></div>' : '';
-        const reqBox = a.planRequest ? '<div class="bot-error" style="border-color:rgba(255,200,87,.4);color:#ffc857">' + esc(L('طلب ترقية: ', 'Upgrade request: ') + planName(a.planRequest.plan)) + (data.owner ? ' <button class="btn primary small" data-acc="plan-approve" data-id="' + esc(a.id) + '" data-plan="' + esc(a.planRequest.plan) + '">' + esc(L('تفعيل', 'Approve')) + '</button> <button class="btn ghost small" data-acc="plan-dismiss" data-id="' + esc(a.id) + '">' + esc(L('رفض', 'Dismiss')) + '</button>' : '') + '</div>' : '';
         const b = (act, label, cls) => '<button class="btn ' + (cls || 'ghost') + ' small" data-acc="' + act + '" data-id="' + esc(a.id) + '" data-name="' + esc(a.username) + '">' + esc(label) + '</button>';
-        return '<div class="card admin-row"><div class="admin-head"><div class="bot-meta"><strong>' + esc(a.username) + ' ' + badge + '</strong><small>' + esc(t('staff.bots', { n: a.botCount, m: a.running })) + ' · ' + esc(fmtDateTime(a.createdAt)) + ' · ' + esc(planName(a.isOwner ? 'owner' : (a.plan || 'free'))) + '</small></div></div>' + reqBox + planSel +
+        return '<div class="card admin-row"><div class="admin-head"><div class="bot-meta"><strong>' + esc(a.username) + ' ' + badge + '</strong><small>' + esc(t('staff.bots', { n: a.botCount, m: a.running })) + ' · ' + esc(fmtDateTime(a.createdAt)) + ' · ' + esc(planName(a.isOwner ? 'owner' : (a.plan || 'free'))) + '</small></div></div>' + planSel +
           (em ? '<div class="token-box" dir="ltr"><code>' + esc(em) + '</code></div>' : '') +
           (tp ? '<div class="token-box" dir="ltr"><span class="lbl">' + esc(t('staff.tempPass')) + '</span><code>' + esc(tp) + '</code><button class="btn ghost small" data-acc="copytmp" data-id="' + esc(a.id) + '">' + esc(t('act.copy')) + '</button></div>' : '') +
           (a.isOwner ? '' : '<div class="bot-actions">' +
@@ -529,11 +522,6 @@
         if (!window.confirm(t('staff.confirmStopBots', { name }))) return;
         const r = await api('/staff/accounts/' + encodeURIComponent(id) + '/stop-bots', { method: 'POST' });
         toast(t('staff.stoppedN', { n: r.stopped }), 'ok');
-      } else if (act === 'plan-approve') {
-        await api('/staff/accounts/' + encodeURIComponent(id) + '/plan', { method: 'POST', body: { plan: planArg } });
-        toast(L('تم تفعيل الخطة', 'Plan activated'), 'ok');
-      } else if (act === 'plan-dismiss') {
-        await api('/staff/accounts/' + encodeURIComponent(id) + '/plan-dismiss', { method: 'POST' });
       } else if (act === 'ban' || act === 'unban') {
         if (!window.confirm(t(act === 'ban' ? 'staff.confirmBan' : 'staff.confirmUnban', { name }))) return;
         await api('/staff/accounts/' + encodeURIComponent(id) + '/' + act, { method: 'POST' });
@@ -1100,8 +1088,6 @@
     });
     document.addEventListener('click', (event) => {
       if (event.target.closest('[data-goto-plans]')) goPage('plans');
-      const r = event.target.closest('[data-plan-req]');
-      if (r) { r.disabled = true; api('/plans/request', { method: 'POST', body: { plan: r.dataset.planReq } }).then(() => { toast(L('تم إرسال طلبك إلى المالك', 'Request sent to the owner'), 'ok'); renderPlans(); }).catch((err) => { r.disabled = false; if (!err.unauthorized) toast(err.message, 'err'); }); }
     });
     el('accountsRefresh').addEventListener('click', renderAccounts);
     document.querySelector('#page-staff-perms').addEventListener('click', (event) => {
