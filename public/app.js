@@ -40,6 +40,18 @@
     el('app').hidden = false;
   }
 
+  function showBanned() {
+    if (document.getElementById('bannedScreen')) return;
+    const ar = !(window.I18N && window.I18N.lang === 'en');
+    const d = document.createElement('div'); d.id = 'bannedScreen';
+    d.innerHTML = '<main class="ban-card"><div class="ban-ic"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#ff5f6d" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg></div>' +
+      '<h1>تم حظرك من الموقع</h1><div class="ban-site">ستديو نخلة · لوحة بوتات ديسكورد</div>' +
+      '<p>تم حظر حسابك ولا يمكنك استخدام الموقع. لو شايف إن ده حصل بالغلط، كلّم صاحب الموقع.</p>' +
+      '<p class="ban-en">You have been banned from Studio Nakhla. If you think this is a mistake, contact the site owner.</p>' +
+      '<button class="btn ghost small" id="banLogout" type="button">تسجيل الخروج / Log out</button></main>';
+    document.body.appendChild(d);
+    document.getElementById('banLogout').addEventListener('click', async () => { try { await fetch('/api/logout', { method: 'POST' }); } catch (e) { /* ignore */ } location.reload(); });
+  }
   async function api(path, options) {
     const opts = Object.assign({ method: 'GET', headers: {} }, options || {});
     if (opts.body !== undefined) {
@@ -55,6 +67,7 @@
       error.unauthorized = true;
       throw error;
     }
+    if (res.status === 403 && data.code === 'banned') { showBanned(); const be = new Error('banned'); be.unauthorized = true; throw be; }
     if (!res.ok) {
       const error = new Error(errText(data));
       error.code = data.code;
@@ -380,14 +393,14 @@
       el('accountsTotal').textContent = t('staff.accountsTotal', { n: data.accounts.length });
       el('accountsList').innerHTML = data.accounts.map((a) => {
         const em = state.acct.emails[a.id]; const tp = state.acct.temps[a.id];
-        const badge = a.isOwner ? '<span class="acct-badge">' + esc(t('staff.owner')) + '</span>' : a.isAdmin ? '<span class="acct-badge">' + esc(t('staff.admin')) + '</span>' : '';
+        const badge = a.banned ? '<span class="acct-badge" style="background:rgba(255,95,109,.2);color:#ff5f6d">' + esc(t('staff.banned')) + '</span>' : a.isOwner ? '<span class="acct-badge">' + esc(t('staff.owner')) + '</span>' : a.isAdmin ? '<span class="acct-badge">' + esc(t('staff.admin')) + '</span>' : '';
         const b = (act, label, cls) => '<button class="btn ' + (cls || 'ghost') + ' small" data-acc="' + act + '" data-id="' + esc(a.id) + '" data-name="' + esc(a.username) + '">' + esc(label) + '</button>';
         return '<div class="card admin-row"><div class="admin-head"><div class="bot-meta"><strong>' + esc(a.username) + ' ' + badge + '</strong><small>' + esc(t('staff.bots', { n: a.botCount, m: a.running })) + ' · ' + esc(fmtDateTime(a.createdAt)) + '</small></div></div>' +
           (em ? '<div class="token-box" dir="ltr"><code>' + esc(em) + '</code></div>' : '') +
           (tp ? '<div class="token-box" dir="ltr"><span class="lbl">' + esc(t('staff.tempPass')) + '</span><code>' + esc(tp) + '</code><button class="btn ghost small" data-acc="copytmp" data-id="' + esc(a.id) + '">' + esc(t('act.copy')) + '</button></div>' : '') +
           (a.isOwner ? '' : '<div class="bot-actions">' +
             (data.owner ? b('email', em ? t('staff.hideEmail') : t('staff.showEmail')) + b('temp', t('staff.newPass')) : '') +
-            b('stopbots', t('staff.stopBots')) + b('delete', t('staff.delAcct'), 'danger') + '</div>') +
+            b('stopbots', t('staff.stopBots')) + (a.banned ? b('unban', t('staff.unban'), 'primary') : b('ban', t('staff.ban'), 'danger')) + b('delete', t('staff.delAcct'), 'danger') + '</div>') +
           '</div>';
       }).join('');
     } catch (err) {
@@ -411,6 +424,9 @@
         if (!window.confirm(t('staff.confirmStopBots', { name }))) return;
         const r = await api('/staff/accounts/' + encodeURIComponent(id) + '/stop-bots', { method: 'POST' });
         toast(t('staff.stoppedN', { n: r.stopped }), 'ok');
+      } else if (act === 'ban' || act === 'unban') {
+        if (!window.confirm(t(act === 'ban' ? 'staff.confirmBan' : 'staff.confirmUnban', { name }))) return;
+        await api('/staff/accounts/' + encodeURIComponent(id) + '/' + act, { method: 'POST' });
       } else if (act === 'delete') {
         if (!window.confirm(t('staff.confirmDelAcct', { name }))) return;
         await api('/staff/accounts/' + encodeURIComponent(id), { method: 'DELETE' });
@@ -860,6 +876,7 @@
     window.__showAuthForm = showForm;
     async function authDone() {
       const sess = await api('/session');
+      if (sess.banned) { showBanned(); return; }
       if (sess.mustChange) { showForm('change'); el('chPass').value = ''; return; }
       showApp(); await enterApp();
     }
@@ -1294,6 +1311,7 @@
     bindEvents();
     try {
       const sess = await api('/session');
+      if (sess.banned) { showBanned(); return; }
       if (sess.mustChange) { showLogin(); window.__showAuthForm('change'); return; }
       showApp();
       await enterApp();

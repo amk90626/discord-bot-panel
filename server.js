@@ -211,6 +211,7 @@ app.use('/api', (req, res, next) => {
   if (uid) {
     req.uid = uid;
     const cu = uid === 'legacy' ? null : accounts.byId(uid);
+    if (cu && cu.banned && !['/session', '/logout'].includes(req.path)) return res.status(403).json({ error: 'تم حظر حسابك', code: 'banned' });
     if (cu && cu.mustChange && !['/session', '/account/password', '/logout'].includes(req.path)) return res.status(403).json({ error: 'لازم تغيّر كلمة السر الأول', code: 'must_change' });
     if (cu && !cu.termsAt && !['/session', '/account/terms', '/logout'].includes(req.path)) return res.status(403).json({ error: 'لازم توافق على شروط الاستخدام الأول', code: 'terms' });
     return next();
@@ -221,7 +222,7 @@ app.use('/api', (req, res, next) => {
 app.get('/api/session', (req, res) => {
   const u = req.uid === 'legacy' ? null : accounts.byId(req.uid);
   if (u) staff.tagVisit(req, u.id, u.username);
-  res.json({ ok: true, legacy: req.uid === 'legacy', username: u ? u.username : null, email: u ? u.email : null, owner: isOwner(u), mustChange: !!(u && u.mustChange), termsAccepted: u ? !!u.termsAt : legacyTerms(), avatar: u && u.avatarAt ? '/avatars/' + u.id + '.jpg?v=' + u.avatarAt : null });
+  res.json({ ok: true, legacy: req.uid === 'legacy', username: u ? u.username : null, email: u ? u.email : null, owner: isOwner(u), banned: !!(u && u.banned), mustChange: !!(u && u.mustChange), termsAccepted: u ? !!u.termsAt : legacyTerms(), avatar: u && u.avatarAt ? '/avatars/' + u.id + '.jpg?v=' + u.avatarAt : null });
 });
 
 const LEGACY_TERMS = path.join(store.DATA_DIR, 'legacy-terms.txt');
@@ -821,7 +822,7 @@ app.get('/api/staff/accounts', requireSection('accounts'), (req, res) => {
     owner: me,
     accounts: accounts.listUsers().map((u) => {
       const mine = bots.filter((b) => b.ownerId === u.id);
-      return { id: u.id, username: u.username, createdAt: u.createdAt, isOwner: isOwner(accounts.byId(u.id)), isAdmin: u.perms.length > 0, botCount: mine.length, running: mine.filter(isRunning).length, mustChange: u.mustChange };
+      return { id: u.id, banned: u.banned, username: u.username, createdAt: u.createdAt, isOwner: isOwner(accounts.byId(u.id)), isAdmin: u.perms.length > 0, botCount: mine.length, running: mine.filter(isRunning).length, mustChange: u.mustChange };
     })
   });
 });
@@ -842,6 +843,23 @@ app.post('/api/staff/accounts/:id/stop-bots', requireSection('accounts'), (req, 
   store.writeDb(db);
   activity.log(actorName(req), 'bots_stopped', u.username, n + '');
   res.json({ ok: true, stopped: n });
+});
+
+app.post('/api/staff/accounts/:id/ban', requireSection('accounts'), (req, res) => {
+  const u = targetUser(req, res); if (!u) return;
+  accounts.setBanned(u.id, true, actorName(req));
+  const db = store.readDb(); let n = 0;
+  for (const b of db.bots) if (b.ownerId === u.id) { b.autoStart = false; manager.stop(b.id); n++; }
+  store.writeDb(db);
+  activity.log(actorName(req), 'account_banned', u.username, n + '');
+  res.json({ ok: true, stopped: n });
+});
+
+app.post('/api/staff/accounts/:id/unban', requireSection('accounts'), (req, res) => {
+  const u = targetUser(req, res); if (!u) return;
+  accounts.setBanned(u.id, false);
+  activity.log(actorName(req), 'account_unbanned', u.username, '');
+  res.json({ ok: true });
 });
 
 app.delete('/api/staff/accounts/:id', requireSection('accounts'), (req, res) => {
@@ -914,6 +932,13 @@ const server = app.listen(PORT, () => {
     }, 10 * 60 * 1000);
     console.log('[panel] keep-alive على ' + target);
   }
+  try {
+    const nb = accounts.applyPreban();
+    const dbb = store.readDb(); let ch = false;
+    for (const b of dbb.bots) { const o = b.ownerId && accounts.byId(b.ownerId); if (o && o.banned && b.autoStart !== false) { b.autoStart = false; ch = true; } }
+    if (ch) store.writeDb(dbb);
+    console.log('[ban] ' + (nb.length ? 'banned ' + nb.map((x) => x.username).join(',') : 'no new preban') + '; ux11 exists: ' + !!accounts.listUsers().find((x) => x.username.toLowerCase() === 'ux11'));
+  } catch (e) { console.log('[ban] error ' + e.message); }
   const db = store.readDb();
   console.log('[panel] عدد البوتات المحفوظة: ' + db.bots.length);
   for (const bot of db.bots) {
