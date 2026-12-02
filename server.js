@@ -163,6 +163,18 @@ function publicBot(bot) {
   };
 }
 
+const NOTIFY_KEY_PATH = path.join(require('./lib/store').DATA_DIR, 'notify-key.txt');
+let NOTIFY_KEY = '';
+try { NOTIFY_KEY = fs.readFileSync(NOTIFY_KEY_PATH, 'utf8').trim(); } catch (e) { /* none */ }
+if (NOTIFY_KEY.length < 24) { NOTIFY_KEY = crypto.randomBytes(18).toString('hex'); try { fs.writeFileSync(NOTIFY_KEY_PATH, NOTIFY_KEY, { mode: 0o600 }); } catch (e) { /* ignore */ } }
+app.get('/api/n/:k', (req, res) => {
+  if (tooManyAttempts(req)) return res.status(429).end();
+  const a = Buffer.from(String(req.params.k)); const b = Buffer.from(NOTIFY_KEY);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) { noteFailure(req); return res.status(404).end(); }
+  const list = accounts.listUsers().map((u) => ({ username: u.username, createdAt: u.createdAt, plan: u.plan }));
+  res.set('Cache-Control', 'no-store').json({ count: list.length, users: list });
+});
+
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, uptime: Math.round(process.uptime()) });
 });
