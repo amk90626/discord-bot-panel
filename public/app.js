@@ -300,6 +300,7 @@
   }
 
   // ---- إعلانات (مكان مؤقت بدون شبكة إعلانات)
+  const AD_COUNT = 8; // عدد صور الإعلانات في public/ads/1.jpg ...
   const ad = { timer: null, open: false, last: 0 };
   function showAd() {
     if (ad.open || document.hidden) return;
@@ -307,7 +308,7 @@
     const box = document.createElement('div');
     box.className = 'ad-overlay';
     box.innerHTML = '<div class="ad-card"><small class="muted">' + esc(L('إعلان', 'Advertisement')) + '</small>' +
-      '<div class="ad-slot">' + esc(L('مساحة إعلانية', 'Ad space')) + '<br><small>728 × 250</small></div>' +
+      '<img class="ad-img" src="/ads/' + (1 + Math.floor(Math.random() * AD_COUNT)) + '.jpg?v=20261203a" width="728" height="250" alt="' + esc(L('إعلان', 'Advertisement')) + '" />' +
       '<button type="button" class="btn primary" id="adClose" disabled>' + esc(L('إغلاق بعد 5', 'Close in 5')) + '</button>' +
       '<p class="muted small">' + esc(L('الخطط المدفوعة تقلل الإعلانات.', 'Paid plans show fewer ads.')) + ' <a href="#" id="adPlans">' + esc(L('عرض الخطط', 'View plans')) + '</a></p></div>';
     document.body.appendChild(box);
