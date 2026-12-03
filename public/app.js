@@ -300,7 +300,7 @@
   }
 
   // ---- إعلانات (مكان مؤقت بدون شبكة إعلانات)
-  const AD_COUNT = 8; // عدد صور الإعلانات في public/ads/1.jpg ...
+  const AD_COUNT = 10; // عدد صور الإعلانات في public/ads/1.jpg ...
   const ad = { timer: null, open: false, last: 0 };
   function showAd() {
     if (ad.open || document.hidden) return;
